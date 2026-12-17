@@ -1,0 +1,20 @@
+[global]
+exclude = [
+        # Common directories to exclude
+        ".git",
+
+        # Specific files or patterns
+        "CHANGELOG.md",
+        "LICENSE.md",
+]
+respect-gitignore = true
+
+[MD013]
+line-length = 80
+reflow = true
+code-blocks = false
+tables = false
+
+[MD060]
+enabled = true
+style = "aligned"
