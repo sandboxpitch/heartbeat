@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["drivers/*"]
-exclude = ["firmware"]
+members = ["firmware"]
+# Root builds and tests skip the firmware; build it from `firmware/`.
+default-members = []
 
 [workspace.package]
 edition = "2024"

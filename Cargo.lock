@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "max30003"
+name = "firmware"
 version = "0.1.0"
