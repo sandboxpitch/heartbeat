@@ -1,0 +1,26 @@
+[build]
+target = "thumbv7em-none-eabihf"
+
+[target.thumbv7em-none-eabihf]
+# `cargo run` and `cargo test` flash the DK and stream defmt logs back.
+runner = "probe-rs run --chip nRF52840_xxAA"
+# Places the stack below the static data, so a stack overflow faults
+# instead of silently overwriting memory.
+linker = "flip-link"
+rustflags = [
+        # Turns off page alignment of sections. Needed when a memory.x region
+        # does not start on a 64 KB boundary, for example an application placed
+        # after a bootloader.
+        "-C",
+        "link-arg=--nmagic",
+        # Memory layout and vector table from cortex-m-rt (reads memory.x).
+        "-C",
+        "link-arg=-Tlink.x",
+        # Collects defmt's log strings into a section that stays in the ELF file
+        # on your PC and is never flashed: the device only sends indices.
+        "-C",
+        "link-arg=-Tdefmt.x",
+]
+
+[env]
+DEFMT_LOG = "debug"
