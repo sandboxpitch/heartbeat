@@ -1,7 +1,7 @@
 # SandboxPitch Heartbeat
 
-State-of-the-art firmware for a football performance tracker (yes, some of
-you call it soccer; we've logged the incident), written entirely in Rust.
+State-of-the-art firmware for a football performance tracker (yes, some call it
+soccer), written entirely in Rust.
 
 ## Hardware
 
@@ -16,52 +16,27 @@ you call it soccer; we've logged the incident), written entirely in Rust.
 
 ## Default configuration on the nRF52840-DK
 
-### Sensor SPI bus (SPIM1)
+All parts take power and ground from the DK's VDD and GND.
 
-| Signal | DK pin | Header |
-| ------ | ------ | ------ |
-| SCK    | P1.15  | D13    |
-| MOSI   | P1.13  | D11    |
-| MISO   | P1.14  | D12    |
-
-### LSM6DSV16X
-
-| Signal | DK pin | Header |
-| ------ | ------ | ------ |
-| CS     | P1.11  | D9     |
-| INT1   | P1.10  | D8     |
-| INT2   | P1.08  | D7     |
-| VDD    | VDD    |        |
-| GND    | GND    |        |
-
-### MAX30003
-
-| Signal | DK pin | Header |
-| ------ | ------ | ------ |
-| CS     | P1.12  | D10    |
-| INTB   | P1.07  | D6     |
-| INT2B  | P1.06  | D5     |
-| GND    | GND    |        |
-
-### MAX-M10S (UARTE1)
-
-| Signal               | DK pin | Header |
-| -------------------- | ------ | ------ |
-| TX (nRF) → RX (GNSS) | P1.02  | D1     |
-| RX (nRF) ← TX (GNSS) | P1.01  | D0     |
-| PPS                  | P1.04  | D3     |
-| RST                  | P1.05  | D4     |
-| 3V3                  | VDD    |        |
-| GND                  | GND    |        |
-
-### W25N02KV (SPIM2)
-
-| Signal | DK pin | Header |
-| ------ | ------ | ------ |
-| SCK    | P0.28  | A2     |
-| MOSI   | P0.29  | A3     |
-| MISO   | P0.30  | A4     |
-| CS     | P0.31  | A5     |
+| Part       | Bus    | Signal       | DK pin | Header |
+| ---------- | ------ | ------------ | ------ | ------ |
+| Sensor bus | SPIM1  | SCK          | P1.15  | D13    |
+|            |        | MOSI         | P1.13  | D11    |
+|            |        | MISO         | P1.14  | D12    |
+| LSM6DSV16X | SPIM1  | CS           | P1.11  | D9     |
+|            |        | INT1         | P1.10  | D8     |
+|            |        | INT2         | P1.08  | D7     |
+| MAX30003   | SPIM1  | CS           | P1.12  | D10    |
+|            |        | INTB         | P1.07  | D6     |
+|            |        | INT2B        | P1.06  | D5     |
+| MAX-M10S   | UARTE1 | TX → GNSS RX | P1.02  | D1     |
+|            |        | RX ← GNSS TX | P1.01  | D0     |
+|            |        | PPS          | P1.04  | D3     |
+|            |        | RST          | P1.05  | D4     |
+| W25N02KV   | SPIM2  | SCK          | P0.28  | A2     |
+|            |        | MOSI         | P0.29  | A3     |
+|            |        | MISO         | P0.30  | A4     |
+|            |        | CS           | P0.31  | A5     |
 
 ## Recommended breakouts
 
@@ -73,28 +48,37 @@ you call it soccer; we've logged the incident), written entirely in Rust.
 
 ## Commands
 
-### Setup
+## Libraries
+
+Run these from the repository root.
 
 ```sh
-cargo install probe-rs-tools flip-link cargo-deny --locked
+# Run all tests on your PC, or only one driver's
+cargo test --workspace
+cargo test -p max30003
+
+# Lint and format
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo fmt --all
+
+# Build and open the API docs
+cargo doc --workspace --no-deps --open
+
+# Check licences, sources and security advisories
+cargo deny check
 ```
 
-### Libraries (from the repository root)
+## Firmware
 
-| Command                                                                | What it does                                    |
-| ---------------------------------------------------------------------- | ----------------------------------------------- |
-| `cargo test --workspace`                                               | Run all tests on your PC                        |
-| `cargo test -p max30003`                                               | Test one driver                                 |
-| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Lint                                            |
-| `cargo fmt --all`                                                      | Format                                          |
-| `cargo doc --workspace --no-deps --open`                               | Build and open the API docs                     |
-| `cargo deny check`                                                     | Check licences, sources and security advisories |
+Run these from `firmware/`.
 
-### Firmware (from `firmware/`)
+```sh
+# Build without flashing
+cargo build --release
 
-| Command                                                 | What it does                        |
-| ------------------------------------------------------- | ----------------------------------- |
-| `cargo run --release`                                   | Build, flash the DK and stream logs |
-| `cargo test -p hil-tests`                               | Run hardware tests on the DK        |
-| `cargo clippy --workspace --all-targets -- -D warnings` | Lint                                |
-| `cargo build --release`                                 | Build without flashing              |
+# Build, flash the DK and stream logs
+cargo run --release
+
+# Lint
+cargo clippy --workspace --all-targets -- -D warnings
+```
