@@ -2,7 +2,6 @@
 exclude = [
         # Common directories to exclude
         ".git",
-
         # Specific files or patterns
         "CHANGELOG.md",
         "LICENSE.md",
