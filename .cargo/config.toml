@@ -1,0 +1,5 @@
+# Run Clippy inside every build of this repository's own crates, so
+# `cargo build`, `cargo test` and rust-analyzer fail on any lint, not only
+# `cargo clippy`. Dependencies are still built with plain rustc.
+[build]
+rustc-workspace-wrapper = "clippy-driver"

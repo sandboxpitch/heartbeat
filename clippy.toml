@@ -1,0 +1,24 @@
+# Allows `.unwrap()` in tests.
+allow-unwrap-in-tests = true
+# Allows `.expect()` in tests.
+allow-expect-in-tests = true
+# Allows `panic!` in tests.
+allow-panic-in-tests = true
+# Allows `[]` indexing and slicing in tests.
+allow-indexing-slicing-in-tests = true
+
+# Functions longer than 60 lines fail.
+too-many-lines-threshold = 60
+# Blocks nested deeper than 3 levels fail.
+excessive-nesting-threshold = 3
+
+# Allows `fmt::Result`, rejects `core::fmt::Result` written inline.
+absolute-paths-max-segments = 2
+
+# Arrays over 1024 bytes on the stack or in consts fail.
+array-size-threshold = 1024
+# Futures over 4096 bytes fail.
+future-size-threshold = 4096
+
+# Words allowed without backticks in docs; `..` keeps clippy's defaults.
+doc-valid-idents = ["SandboxPitch", ".."]

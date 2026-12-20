@@ -8,3 +8,60 @@ default-members = []
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/sandboxpitch/heartbeat"
+
+[workspace.lints.rust]
+# Every warning fails the build.
+warnings = "deny"
+# No `unsafe` unless the item has `#[expect(unsafe_code, reason = "...")]`.
+unsafe_code = "deny"
+# Every non-unit return value must be used.
+unused_results = "deny"
+# Every public type must implement `Debug`.
+missing_debug_implementations = "deny"
+# `pub` items not reachable from outside must be `pub(crate)`.
+unreachable_pub = "deny"
+
+[workspace.lints.clippy]
+# All pedantic lints; priority lets single lints below override it.
+pedantic = { level = "deny", priority = -1 }
+# Docs only where a name can't explain itself; no mandatory sections.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# No `loop` without `break` unless the function returns `!`.
+infinite_loop = "deny"
+# No `&mut` calls in `debug_assert!`; they vanish in release builds.
+debug_assert_with_mut_call = "deny"
+# No `let _ =` on `#[must_use]` values such as `Result`.
+let_underscore_must_use = "deny"
+# No arithmetic that can overflow; use checked/wrapping/saturating ops.
+arithmetic_side_effects = "deny"
+# No `.unwrap()`.
+unwrap_used = "deny"
+# No `.expect()`.
+expect_used = "deny"
+# No `panic!`.
+panic = "deny"
+# No `[]` indexing or slicing; use `.get()`.
+indexing_slicing = "deny"
+# No `unreachable!`.
+unreachable = "deny"
+# No `todo!`.
+todo = "deny"
+# No `unimplemented!`.
+unimplemented = "deny"
+# No `_` arm when matching an enum; name every variant.
+wildcard_enum_match_arm = "deny"
+
+# No `#[allow]`; use `#[expect]`, which fails once the lint stops firing.
+allow_attributes = "deny"
+# Every `#[expect]` needs `reason = "..."`.
+allow_attributes_without_reason = "deny"
+# No `dbg!`.
+dbg_macro = "deny"
+
+# No long inline paths; import the item instead.
+absolute_paths = "deny"
+# Use `core::` when the item exists there.
+std_instead_of_core = "deny"
+# Use `alloc::` when the item exists there.
+std_instead_of_alloc = "deny"
