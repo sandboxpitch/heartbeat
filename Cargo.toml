@@ -24,9 +24,8 @@ unreachable_pub = "deny"
 [workspace.lints.clippy]
 # All pedantic lints; priority lets single lints below override it.
 pedantic = { level = "deny", priority = -1 }
-# Docs only where a name can't explain itself; no mandatory sections.
+# Docs only where a name can't explain itself; no mandatory `# Errors`.
 missing_errors_doc = "allow"
-missing_panics_doc = "allow"
 # No `loop` without `break` unless the function returns `!`.
 infinite_loop = "deny"
 # No `&mut` calls in `debug_assert!`; they vanish in release builds.
@@ -56,12 +55,6 @@ wildcard_enum_match_arm = "deny"
 allow_attributes = "deny"
 # Every `#[expect]` needs `reason = "..."`.
 allow_attributes_without_reason = "deny"
-# No `dbg!`.
-dbg_macro = "deny"
 
 # No long inline paths; import the item instead.
 absolute_paths = "deny"
-# Use `core::` when the item exists there.
-std_instead_of_core = "deny"
-# Use `alloc::` when the item exists there.
-std_instead_of_alloc = "deny"
