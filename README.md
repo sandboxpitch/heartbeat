@@ -5,14 +5,14 @@ soccer), written entirely in Rust.
 
 ## Hardware
 
-| Part                    | Role            |
-| ----------------------- | --------------- |
-| Nordic nRF52840         | Microcontroller |
-| ST LSM6DSV16X           | IMU             |
-| u-blox MAX-M10S         | GNSS receiver   |
-| Analog Devices MAX30003 | ECG front end   |
-| Winbond W25N02KV        | External flash  |
-| ST LIS2MDL (optional)   | Magnetometer    |
+| Part                                                                                                        | Role            |
+| ----------------------------------------------------------------------------------------------------------- | --------------- |
+| [Nordic nRF52840](https://docs.nordicsemi.com/bundle/ps_nrf52840/page/keyfeatures_html5.html)               | Microcontroller |
+| [ST LSM6DSV16X](https://www.st.com/resource/en/datasheet/lsm6dsv16x.pdf)                                    | IMU             |
+| [u-blox MAX-M10S](https://content.u-blox.com/sites/default/files/MAX-M10S_DataSheet_UBX-20035208.pdf)       | GNSS receiver   |
+| [Analog Devices MAX30003](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30003.pdf) | ECG front end   |
+| [Winbond W25N02KV](https://www.winbond.com/resource-files/W25N02KVxxIRU_Datasheet_20210625_G.pdf)           | External flash  |
+| [ST LIS2MDL](https://www.st.com/resource/en/datasheet/lis2mdl.pdf) (optional)                               | Magnetometer    |
 
 ## Default configuration on the nRF52840-DK
 
