@@ -6,6 +6,15 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+defmt = { version = "1.2.0", optional = true }
+embedded-hal-async = "1.0.0"
 
 [lints]
 workspace = true
+
+[features]
+defmt = ["dep:defmt"]
+
+[dev-dependencies]
+embassy-futures = "0.1.2"
+embedded-hal-mock = { version = "0.11.1", features = ["eh1", "embedded-hal-async"], default-features = false }
