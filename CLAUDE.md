@@ -23,8 +23,6 @@
 - Comments and doc comments record only a non-obvious *why*, as briefly as
   possible. An item whose name and signature state its intent (`is_healthy`)
   gets none.
-- Order impl items: constructors, then `pub const fn`, `pub async fn`,
-  `pub fn`, private `async fn`, private `fn`.
 
 ## Driver Development
 
