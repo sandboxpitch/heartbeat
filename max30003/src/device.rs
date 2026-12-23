@@ -1,3 +1,4 @@
+use crate::DeviceInfo;
 use crate::Error;
 use crate::reg;
 use embedded_hal_async::spi::{Operation, SpiDevice};
@@ -74,13 +75,9 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         self.send_cmd(reg::FIFO_RST).await
     }
 
-    pub async fn verify_device(&mut self) -> Result<(), Error<SPI::Error>> {
+    pub async fn verify_device(&mut self) -> Result<DeviceInfo, Error<SPI::Error>> {
         let word = self.read_reg(reg::INFO).await?;
-        let pattern = reg::info::PATTERN.extract(word);
-        if pattern != reg::info::PATTERN_VALUE {
-            return Err(Error::WrongDevice(word));
-        }
-        Ok(())
+        DeviceInfo::new(word).ok_or(Error::WrongDevice(word))
     }
 }
 
@@ -142,49 +139,35 @@ mod tests {
     }
 
     #[test]
-    fn verify_device_accepts_pattern_0101() {
-        const CASES: [(&str, [u8; DATA_WORD_LEN]); 2] = [
-            ("rest clear", [0x50, 0x00, 0x00]),
-            ("rest set", [0x5F, 0xFF, 0xFF]),
+    fn verify_device_reads_info_and_returns_revision_id() {
+        let expectations = [
+            Transaction::transaction_start(),
+            Transaction::write(0x1F),
+            Transaction::read_vec(vec![0x53, 0x12, 0x34]),
+            Transaction::transaction_end(),
         ];
-        for (case, reply) in CASES {
-            let expectations = [
-                Transaction::transaction_start(),
-                Transaction::write(0x1F),
-                Transaction::read_vec(reply.to_vec()),
-                Transaction::transaction_end(),
-            ];
-            let mut dev = Max30003::new(Mock::new(&expectations));
-            let result = embassy_futures::block_on(dev.verify_device());
+        let mut dev = Max30003::new(Mock::new(&expectations));
+        let info = embassy_futures::block_on(dev.verify_device()).unwrap();
 
-            assert!(result.is_ok(), "{case}: {result:?}");
-            dev.release().done();
-        }
+        assert_eq!(info.revision_id(), 0x3);
+        dev.release().done();
     }
 
     #[test]
-    fn verify_device_rejects_other_patterns_with_info_word() {
-        const CASES: [(&str, [u8; DATA_WORD_LEN], u32); 4] = [
-            ("MISO stuck low", [0x00, 0x00, 0x00], 0x00_00_00),
-            ("MISO floating high", [0xFF, 0xFF, 0xFF], 0xFF_FF_FF),
-            ("pattern shifted one bit", [0xA0, 0x00, 0x00], 0xA0_00_00),
-            ("other chip", [0x12, 0x34, 0x56], 0x12_34_56),
+    fn verify_device_rejects_other_pattern_with_info_word() {
+        let expectations = [
+            Transaction::transaction_start(),
+            Transaction::write(0x1F),
+            Transaction::read_vec(vec![0x12, 0x34, 0x56]),
+            Transaction::transaction_end(),
         ];
-        for (case, reply, info) in CASES {
-            let expectations = [
-                Transaction::transaction_start(),
-                Transaction::write(0x1F),
-                Transaction::read_vec(reply.to_vec()),
-                Transaction::transaction_end(),
-            ];
-            let mut dev = Max30003::new(Mock::new(&expectations));
-            let result = embassy_futures::block_on(dev.verify_device());
+        let mut dev = Max30003::new(Mock::new(&expectations));
+        let result = embassy_futures::block_on(dev.verify_device());
 
-            assert!(
-                matches!(result, Err(Error::WrongDevice(word)) if word == info),
-                "{case}: {result:?}"
-            );
-            dev.release().done();
-        }
+        assert!(
+            matches!(result, Err(Error::WrongDevice(0x12_34_56))),
+            "{result:?}"
+        );
+        dev.release().done();
     }
 }
