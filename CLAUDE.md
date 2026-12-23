@@ -4,6 +4,7 @@
 
 - `cargo fmt --check`, `cargo build` and `cargo test` pass in the root.
 - `cargo build` passes in `firmware/`.
+- `cargo clippy` passes in every crate.
 
 ## Conventions
 
