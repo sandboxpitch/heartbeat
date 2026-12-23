@@ -2,8 +2,7 @@
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Error<E> {
     Spi(E),
-    WrongDevice,
-    
+    WrongDevice(u32),
 }
 
 impl<E> From<E> for Error<E> {

@@ -23,6 +23,12 @@ impl Field {
     const fn bits(msb: u8, lsb: u8) -> Self {
         Self { msb, lsb }
     }
+
+    pub(crate) const fn extract(self, word: u32) -> u32 {
+        // Keeps bits `self.msb` down to 0, the field and everything below it
+        let mask = !(u32::MAX << 1 << self.msb);
+        (word & mask) >> self.lsb
+    }
 }
 
 // The datasheet names both 0x00 and 0x7F NO_OP (p. 26).
@@ -373,6 +379,22 @@ mod tests {
     #[test]
     fn info_pattern_is_0101_in_bits_23_to_20() {
         assert_eq!(info::PATTERN_VALUE << info::PATTERN.lsb, 0x50_00_00);
+    }
+
+    #[test]
+    fn extract_returns_the_field_shifted_to_bit_0() {
+        const CASES: [(&str, Field, u32, u32); 7] = [
+            ("moves field to bit 0", info::REV_ID, 0x53_12_34, 0x3),
+            ("all bits set", cnfg_ecg::GAIN, 0xFF_FF_FF, 0b11),
+            ("field clear, rest set", cnfg_ecg::GAIN, 0xFC_FF_FF, 0),
+            ("field at top of word", info::PATTERN, 0x5F_FF_FF, 0b0101),
+            ("set bit 0", status::LDOFF_NL, 0xFF_FF_FF, 1),
+            ("clear bit 0", status::LDOFF_NL, 0xFF_FF_FE, 0),
+            ("widest field", ecg_fifo::DATA, 0xFF_FF_FF, 0x3_FF_FF),
+        ];
+        for (case, field, word, expected) in CASES {
+            assert_eq!(field.extract(word), expected, "{case}");
+        }
     }
 
     #[test]
