@@ -28,7 +28,7 @@ impl DeviceStatus {
 
     #[must_use]
     #[doc(alias = "FSTINT")]
-    pub const fn is_fast_recovery_engaged(self) -> bool {
+    pub const fn has_entered_fast_recovery(self) -> bool {
         self.is_set(reg::status::FSTINT)
     }
 
@@ -100,7 +100,11 @@ mod tests {
     const BITS: [Case; 12] = [
         ("EINT", DeviceStatus::is_fifo_threshold_reached, 0x80_00_00),
         ("EOVF", DeviceStatus::has_fifo_overflowed, 0x40_00_00),
-        ("FSTINT", DeviceStatus::is_fast_recovery_engaged, 0x20_00_00),
+        (
+            "FSTINT",
+            DeviceStatus::has_entered_fast_recovery,
+            0x20_00_00,
+        ),
         ("DCLOFFINT", DeviceStatus::is_lead_off, 0x10_00_00),
         ("LONINT", DeviceStatus::is_ulp_lead_on, 0x00_08_00),
         ("RRINT", DeviceStatus::has_r_event, 0x00_04_00),
