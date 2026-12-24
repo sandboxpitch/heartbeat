@@ -3,8 +3,6 @@ use crate::Error;
 use crate::reg;
 use embedded_hal_async::spi::{Operation, SpiDevice};
 
-const DATA_WORD_LEN: usize = 3;
-
 const fn read_cmd_word(addr: u8) -> u8 {
     const READ: u8 = 1;
     (addr << 1) | READ
@@ -31,6 +29,7 @@ impl<SPI: SpiDevice> Max30003<SPI> {
     }
 
     async fn read_reg(&mut self, addr: u8) -> Result<u32, Error<SPI::Error>> {
+        const DATA_WORD_LEN: usize = 3;
         let mut data: [u8; DATA_WORD_LEN] = [0; DATA_WORD_LEN];
         self.spi
             .transaction(&mut [
