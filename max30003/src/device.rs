@@ -1,6 +1,9 @@
+use crate::Config;
 use crate::DeviceInfo;
+use crate::DeviceStatus;
 use crate::Error;
 use crate::reg;
+use embedded_hal_async::delay::DelayNs;
 use embedded_hal_async::spi::{Operation, SpiDevice};
 
 const fn read_cmd_word(addr: u8) -> u8 {
@@ -26,6 +29,61 @@ impl<SPI: SpiDevice> Max30003<SPI> {
 
     pub fn release(self) -> SPI {
         self.spi
+    }
+
+    pub async fn init(
+        &mut self,
+        config: &Config,
+        delay: &mut impl DelayNs,
+    ) -> Result<DeviceInfo, Error<SPI::Error>> {
+        const ENABLED: u32 = 1;
+        // The enables share their register with INTB_TYPE, whose reset value
+        // is 0b11 (p. 28).
+        const OPEN_DRAIN_WITH_PULLUP: u32 = 0b11;
+        const EN_INT_WORD: u32 = reg::en_int::EN_EINT.place(ENABLED)
+            | reg::en_int::EN_EOVF.place(ENABLED)
+            | reg::en_int::EN_FSTINT.place(ENABLED)
+            | reg::en_int::EN_DCLOFFINT.place(ENABLED)
+            | reg::en_int::EN_PLLINT.place(ENABLED)
+            | reg::en_int::INTB_TYPE.place(OPEN_DRAIN_WITH_PULLUP);
+        const EN_INT2_WORD: u32 = reg::en_int::EN_RRINT.place(ENABLED)
+            | reg::en_int::INTB_TYPE.place(OPEN_DRAIN_WITH_PULLUP);
+
+        self.reset_to_defaults().await?;
+        let dev_info = self.verify_device().await?;
+        for (addr, word) in config.encode().registers() {
+            self.write_reg(addr, word).await?;
+        }
+        self.wait_for_pll_lock(delay).await?;
+        self.restart_ecg().await?;
+        // After SYNCH, so INTB stays high through the FIFO overflow and PLLINT
+        // left over from the PLL wait.
+        self.write_reg(reg::EN_INT, EN_INT_WORD).await?;
+        self.write_reg(reg::EN_INT2, EN_INT2_WORD).await?;
+        Ok(dev_info)
+    }
+
+    async fn wait_for_pll_lock(
+        &mut self,
+        delay: &mut impl DelayNs,
+    ) -> Result<(), Error<SPI::Error>> {
+        const PLL_LOCK_TIMEOUT_MS: u32 = 1000;
+        const PLL_POLL_INTERVAL_MS: u32 = 10;
+        const MAX_PLL_POLLS: u32 = PLL_LOCK_TIMEOUT_MS / PLL_POLL_INTERVAL_MS;
+
+        for _ in 0..MAX_PLL_POLLS {
+            delay.delay_ms(PLL_POLL_INTERVAL_MS).await;
+            let status = self.read_status().await?;
+            if !status.is_pll_unlocked() {
+                return Ok(());
+            }
+        }
+        Err(Error::PllTimeout)
+    }
+
+    async fn read_status(&mut self) -> Result<DeviceStatus, Error<SPI::Error>> {
+        let status_word = self.read_reg(reg::STATUS).await?;
+        Ok(DeviceStatus::new(status_word))
     }
 
     async fn read_reg(&mut self, addr: u8) -> Result<u32, Error<SPI::Error>> {

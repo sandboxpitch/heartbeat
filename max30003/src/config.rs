@@ -45,11 +45,24 @@ pub(crate) struct ConfigWords {
     pub(crate) cnfg_rtor2: u32,
 }
 
+impl ConfigWords {
+    const REGISTER_COUNT: usize = 6;
+
+    pub(crate) const fn registers(self) -> [(u8, u32); Self::REGISTER_COUNT] {
+        // CNFG_GEN first, in case EN_RTOR is dropped like EN_RBIAS when EN_ECG
+        // isn't set yet (pp. 33, 40).
+        [
+            (reg::CNFG_GEN, self.cnfg_gen),
+            (reg::CNFG_EMUX, self.cnfg_emux),
+            (reg::CNFG_ECG, self.cnfg_ecg),
+            (reg::MNGR_INT, self.mngr_int),
+            (reg::CNFG_RTOR1, self.cnfg_rtor1),
+            (reg::CNFG_RTOR2, self.cnfg_rtor2),
+        ]
+    }
+}
+
 impl Config {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "init doesn't write the config words yet")
-    )]
     pub(crate) const fn encode(&self) -> ConfigWords {
         ConfigWords {
             cnfg_gen: self.cnfg_gen(),

@@ -6,10 +6,6 @@ use crate::reg::Field;
 pub struct DeviceStatus(u32);
 
 impl DeviceStatus {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no STATUS read in the driver constructs it yet")
-    )]
     pub(crate) const fn new(word: u32) -> Self {
         Self(word)
     }
