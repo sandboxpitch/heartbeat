@@ -6,6 +6,10 @@ use crate::reg;
 use embedded_hal_async::delay::DelayNs;
 use embedded_hal_async::spi::{Operation, SpiDevice};
 
+const PLL_LOCK_TIMEOUT_MS: u32 = 1000;
+const PLL_POLL_INTERVAL_MS: u32 = 10;
+const MAX_PLL_POLLS: u32 = PLL_LOCK_TIMEOUT_MS / PLL_POLL_INTERVAL_MS;
+
 const fn read_cmd_word(addr: u8) -> u8 {
     const READ: u8 = 1;
     (addr << 1) | READ
@@ -67,10 +71,6 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         &mut self,
         delay: &mut impl DelayNs,
     ) -> Result<(), Error<SPI::Error>> {
-        const PLL_LOCK_TIMEOUT_MS: u32 = 1000;
-        const PLL_POLL_INTERVAL_MS: u32 = 10;
-        const MAX_PLL_POLLS: u32 = PLL_LOCK_TIMEOUT_MS / PLL_POLL_INTERVAL_MS;
-
         for _ in 0..MAX_PLL_POLLS {
             delay.delay_ms(PLL_POLL_INTERVAL_MS).await;
             let status = self.read_status().await?;
@@ -136,7 +136,29 @@ impl<SPI: SpiDevice> Max30003<SPI> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use embedded_hal_mock::eh1::delay::{self, CheckedDelay, NoopDelay};
     use embedded_hal_mock::eh1::spi::{Mock, Transaction};
+
+    const PLL_UNLOCKED: u32 = 0x00_01_00;
+
+    fn expected_write(addr: u8, word: u32) -> Vec<Transaction<u8>> {
+        let [_, d0, d1, d2] = u32::to_be_bytes(word);
+        vec![
+            Transaction::transaction_start(),
+            Transaction::write_vec(vec![write_cmd_word(addr), d0, d1, d2]),
+            Transaction::transaction_end(),
+        ]
+    }
+
+    fn expected_read(addr: u8, word: u32) -> Vec<Transaction<u8>> {
+        let [_, d0, d1, d2] = u32::to_be_bytes(word);
+        vec![
+            Transaction::transaction_start(),
+            Transaction::write(read_cmd_word(addr)),
+            Transaction::read_vec(vec![d0, d1, d2]),
+            Transaction::transaction_end(),
+        ]
+    }
 
     #[test]
     fn read_cmd_word_shifts_addr_and_sets_rw_bit() {
@@ -221,5 +243,50 @@ mod tests {
             "{result:?}"
         );
         dev.release().done();
+    }
+
+    #[test]
+    fn init_configures_then_synchs_after_pll_lock_then_enables_interrupts() {
+        const EN_INT_WORD: u32 = 0xF0_01_03;
+        const EN_INT2_WORD: u32 = 0x00_04_03;
+        let config = Config::default();
+        let words = config.encode();
+        let expectations = [
+            expected_write(reg::SW_RST, 0),
+            expected_write(reg::NO_OP, 0),
+            expected_read(reg::INFO, 0x53_12_34),
+            expected_write(reg::CNFG_GEN, words.cnfg_gen),
+            expected_write(reg::CNFG_EMUX, words.cnfg_emux),
+            expected_write(reg::CNFG_ECG, words.cnfg_ecg),
+            expected_write(reg::MNGR_INT, words.mngr_int),
+            expected_write(reg::CNFG_RTOR1, words.cnfg_rtor1),
+            expected_write(reg::CNFG_RTOR2, words.cnfg_rtor2),
+            expected_read(reg::STATUS, PLL_UNLOCKED),
+            expected_read(reg::STATUS, 0),
+            expected_write(reg::SYNCH, 0),
+            expected_write(reg::EN_INT, EN_INT_WORD),
+            expected_write(reg::EN_INT2, EN_INT2_WORD),
+        ]
+        .concat();
+        let mut dev = Max30003::new(Mock::new(&expectations));
+        let info = embassy_futures::block_on(dev.init(&config, &mut NoopDelay::new())).unwrap();
+
+        assert_eq!(info.revision_id(), 0x3);
+        dev.release().done();
+    }
+
+    #[test]
+    fn wait_for_pll_lock_times_out_while_pllint_stays_set() {
+        let status_reads =
+            vec![expected_read(reg::STATUS, PLL_UNLOCKED); MAX_PLL_POLLS as usize].concat();
+        let waits =
+            vec![delay::Transaction::delay_ms(PLL_POLL_INTERVAL_MS); MAX_PLL_POLLS as usize];
+        let mut dev = Max30003::new(Mock::new(&status_reads));
+        let mut delay = CheckedDelay::new(&waits);
+        let result = embassy_futures::block_on(dev.wait_for_pll_lock(&mut delay));
+
+        assert!(matches!(result, Err(Error::PllTimeout)), "{result:?}");
+        dev.release().done();
+        delay.done();
     }
 }
