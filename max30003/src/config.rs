@@ -1,0 +1,322 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Config {
+    pub sample_rate: SampleRate,
+    pub gain: Gain,
+    pub high_pass: HighPass,
+    pub polarity: Polarity,
+    #[doc(alias = "EN_RBIAS")]
+    pub lead_bias: Option<LeadBias>,
+    pub fifo_threshold: FifoThreshold,
+    #[doc(alias = "EN_RTOR")]
+    pub r2r: Option<R2r>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            sample_rate: SampleRate::default(),
+            gain: Gain::default(),
+            high_pass: HighPass::default(),
+            polarity: Polarity::default(),
+            // Figure 12's two-electrode circuit has no other bias to hold the
+            // inputs within VMID ± 150 mV (p. 18).
+            lead_bias: Some(LeadBias {
+                resistance: LeadBiasResistance::default(),
+                ecgp: true,
+                ecgn: true,
+            }),
+            fifo_threshold: FifoThreshold::default(),
+            // INT2B carries only RRINT.
+            r2r: Some(R2r::default()),
+        }
+    }
+}
+
+/// FMSTR and RATE together, carrying the low-pass options Table 29 supports at
+/// that rate: the chip silently falls back to DLPF = 01 for any other (p. 38).
+#[doc(alias("RATE", "FMSTR"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum SampleRate {
+    Sps512(LowPass512),
+    Sps256(LowPass256),
+    Sps128(LowPass128),
+    Sps500(LowPass512),
+    Sps250(LowPass256),
+    Sps125(LowPass128),
+    Sps200(LowPass200),
+    Sps199_8(LowPass200),
+}
+
+impl Default for SampleRate {
+    fn default() -> Self {
+        Self::Sps128(LowPass128::default())
+    }
+}
+
+#[doc(alias = "DLPF")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum LowPass512 {
+    Bypass,
+    #[default]
+    Hz40,
+    Hz100,
+    Hz150,
+}
+
+#[doc(alias = "DLPF")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum LowPass256 {
+    Bypass,
+    #[default]
+    Hz40,
+    Hz100,
+}
+
+#[doc(alias = "DLPF")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum LowPass200 {
+    Bypass,
+    #[default]
+    Hz40,
+}
+
+#[doc(alias = "DLPF")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum LowPass128 {
+    Bypass,
+    #[default]
+    Hz28,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Gain {
+    #[default]
+    X20,
+    X40,
+    X80,
+    X160,
+}
+
+#[doc(alias = "DHPF")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum HighPass {
+    Bypass,
+    /// Table 28's corner; p. 19 says 0.4 Hz.
+    #[default]
+    Hz0_5,
+}
+
+#[doc(alias = "POL")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Polarity {
+    #[default]
+    NonInverted,
+    Inverted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct LeadBias {
+    pub resistance: LeadBiasResistance,
+    #[doc(alias = "RBIASP")]
+    pub ecgp: bool,
+    #[doc(alias = "RBIASN")]
+    pub ecgn: bool,
+}
+
+#[doc(alias = "RBIASV")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum LeadBiasResistance {
+    MOhm50,
+    #[default]
+    MOhm100,
+    MOhm200,
+}
+
+/// EINT leaves (32 − records) / sample rate to drain the FIFO before it
+/// overflows: 125 ms at 128 sps with 16 records, 31 ms at 512 sps.
+#[doc(alias = "EFIT")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct FifoThreshold(u8);
+
+impl FifoThreshold {
+    /// `RECORDS` from 1 to 32.
+    #[must_use]
+    pub const fn new<const RECORDS: u8>() -> Self {
+        const FIFO_DEPTH: u8 = 32;
+        const { assert!(RECORDS >= 1 && RECORDS <= FIFO_DEPTH) };
+        Self(RECORDS)
+    }
+}
+
+impl Default for FifoThreshold {
+    fn default() -> Self {
+        const RECORDS: u8 = 16;
+        Self::new::<RECORDS>()
+    }
+}
+
+#[doc(alias("CNFG_RTOR1", "CNFG_RTOR2"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct R2r {
+    pub window: R2rWindow,
+    pub gain: R2rGain,
+    #[doc(alias = "PAVG")]
+    pub peak_averaging: R2rAveraging,
+    pub peak_threshold: PeakThreshold,
+    pub min_hold_off: MinHoldOff,
+    #[doc(alias = "RAVG")]
+    pub interval_averaging: R2rAveraging,
+    pub hold_off_scale: HoldOffScale,
+}
+
+/// Averages over about one QRS width; one period is the R-to-R timing
+/// resolution, about 8 ms (Table 22).
+#[doc(alias = "WNDW")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct R2rWindow(u8);
+
+impl R2rWindow {
+    /// Even `PERIODS` from 6 to 28.
+    #[must_use]
+    pub const fn new<const PERIODS: u8>() -> Self {
+        const MIN: u8 = 6;
+        const MAX: u8 = 28;
+        const STEP: u8 = 2;
+        const { assert!(PERIODS >= MIN && PERIODS <= MAX && PERIODS.is_multiple_of(STEP)) };
+        Self(PERIODS)
+    }
+}
+
+impl Default for R2rWindow {
+    fn default() -> Self {
+        const PERIODS: u8 = 12;
+        Self::new::<PERIODS>()
+    }
+}
+
+#[doc(alias = "RGAIN")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum R2rGain {
+    X1,
+    X2,
+    X4,
+    X8,
+    X16,
+    X32,
+    X64,
+    X128,
+    X256,
+    X512,
+    X1024,
+    X2048,
+    X4096,
+    X8192,
+    X16384,
+    #[default]
+    AutoScale,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct R2rAveraging(u8);
+
+impl R2rAveraging {
+    /// `FACTOR` of 2, 4, 8 or 16.
+    #[must_use]
+    pub const fn new<const FACTOR: u8>() -> Self {
+        const MIN: u8 = 2;
+        const MAX: u8 = 16;
+        const { assert!(FACTOR >= MIN && FACTOR <= MAX && FACTOR.is_power_of_two()) };
+        Self(FACTOR)
+    }
+}
+
+impl Default for R2rAveraging {
+    fn default() -> Self {
+        const FACTOR: u8 = 8;
+        Self::new::<FACTOR>()
+    }
+}
+
+#[doc(alias = "PTSF")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct PeakThreshold(u8);
+
+impl PeakThreshold {
+    /// `SIXTEENTHS` of the peak average, from 1 to 16.
+    #[must_use]
+    pub const fn new<const SIXTEENTHS: u8>() -> Self {
+        const MAX: u8 = 16;
+        const { assert!(SIXTEENTHS >= 1 && SIXTEENTHS <= MAX) };
+        Self(SIXTEENTHS)
+    }
+}
+
+impl Default for PeakThreshold {
+    fn default() -> Self {
+        const SIXTEENTHS: u8 = 4;
+        Self::new::<SIXTEENTHS>()
+    }
+}
+
+/// One period is the R-to-R timing resolution, about 8 ms (Table 22).
+#[doc(alias = "HOFF")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MinHoldOff(u8);
+
+impl MinHoldOff {
+    /// `PERIODS` from 0 to 63.
+    #[must_use]
+    pub const fn new<const PERIODS: u8>() -> Self {
+        const MAX: u8 = 63;
+        const { assert!(PERIODS <= MAX) };
+        Self(PERIODS)
+    }
+}
+
+impl Default for MinHoldOff {
+    fn default() -> Self {
+        const PERIODS: u8 = 32;
+        Self::new::<PERIODS>()
+    }
+}
+
+#[doc(alias = "RHSF")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct HoldOffScale(u8);
+
+impl HoldOffScale {
+    /// `EIGHTHS` of the average R-to-R interval, from 0 to 7; 0 leaves
+    /// [`MinHoldOff`] as the only hold-off.
+    #[must_use]
+    pub const fn new<const EIGHTHS: u8>() -> Self {
+        const MAX: u8 = 7;
+        const { assert!(EIGHTHS <= MAX) };
+        Self(EIGHTHS)
+    }
+}
+
+impl Default for HoldOffScale {
+    fn default() -> Self {
+        const EIGHTHS: u8 = 4;
+        Self::new::<EIGHTHS>()
+    }
+}
