@@ -37,7 +37,12 @@ impl Default for Config {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ConfigWords {
+    pub(crate) cnfg_gen: u32,
+    pub(crate) cnfg_emux: u32,
     pub(crate) cnfg_ecg: u32,
+    pub(crate) mngr_int: u32,
+    pub(crate) cnfg_rtor1: u32,
+    pub(crate) cnfg_rtor2: u32,
 }
 
 impl Config {
@@ -47,8 +52,46 @@ impl Config {
     )]
     pub(crate) const fn encode(&self) -> ConfigWords {
         ConfigWords {
+            cnfg_gen: self.cnfg_gen(),
+            cnfg_emux: self.cnfg_emux(),
             cnfg_ecg: self.cnfg_ecg(),
+            mngr_int: self.mngr_int(),
+            cnfg_rtor1: self.cnfg_rtor1(),
+            cnfg_rtor2: self.cnfg_rtor2(),
         }
+    }
+
+    const fn cnfg_gen(&self) -> u32 {
+        const ULP_LON_DISABLED: u32 = 0;
+        const ECG_ENABLED: u32 = 1;
+        const DCLOFF_DISABLED: u32 = 0;
+        const RBIAS_ENABLED: u32 = 1;
+        let (fmstr, _) = self.sample_rate.fmstr_and_rate();
+        let bias = match self.lead_bias {
+            None => 0,
+            Some(bias) => {
+                reg::cnfg_gen::EN_RBIAS.place(RBIAS_ENABLED)
+                    | reg::cnfg_gen::RBIASV.place(bias.resistance as u32)
+                    | reg::cnfg_gen::RBIASP.place(bias.ecgp as u32)
+                    | reg::cnfg_gen::RBIASN.place(bias.ecgn as u32)
+            }
+        };
+        reg::cnfg_gen::EN_ULP_LON.place(ULP_LON_DISABLED)
+            | reg::cnfg_gen::FMSTR.place(fmstr)
+            | reg::cnfg_gen::EN_ECG.place(ECG_ENABLED)
+            | reg::cnfg_gen::EN_DCLOFF.place(DCLOFF_DISABLED)
+            | bias
+    }
+
+    const fn cnfg_emux(&self) -> u32 {
+        // OPENP and OPENN reset to 1, isolating the electrodes (p. 36).
+        const CONNECTED: u32 = 0;
+        const NO_CALIBRATION: u32 = 0;
+        reg::cnfg_emux::POL.place(self.polarity as u32)
+            | reg::cnfg_emux::OPENP.place(CONNECTED)
+            | reg::cnfg_emux::OPENN.place(CONNECTED)
+            | reg::cnfg_emux::CALP_SEL.place(NO_CALIBRATION)
+            | reg::cnfg_emux::CALN_SEL.place(NO_CALIBRATION)
     }
 
     const fn cnfg_ecg(&self) -> u32 {
@@ -57,6 +100,42 @@ impl Config {
             | reg::cnfg_ecg::GAIN.place(self.gain as u32)
             | reg::cnfg_ecg::DHPF.place(self.high_pass as u32)
             | reg::cnfg_ecg::DLPF.place(self.sample_rate.dlpf())
+    }
+
+    const fn mngr_int(&self) -> u32 {
+        // Otherwise FSTINT holds INTB low for the whole fast recovery (p. 29).
+        const CLR_FAST_ON_STATUS_READ: u32 = 1;
+        // Keeps the ECG side's STATUS reads from clearing INT2B (p. 29).
+        const CLR_RRINT_ON_RTOR_READ: u32 = 0b01;
+        // 0 is for debug only (p. 29).
+        const CLR_SAMP_SELF: u32 = 1;
+        const SAMP_EVERY_SAMPLE: u32 = 0;
+        reg::mngr_int::EFIT.place(self.fifo_threshold.efit)
+            | reg::mngr_int::CLR_FAST.place(CLR_FAST_ON_STATUS_READ)
+            | reg::mngr_int::CLR_RRINT.place(CLR_RRINT_ON_RTOR_READ)
+            | reg::mngr_int::CLR_SAMP.place(CLR_SAMP_SELF)
+            | reg::mngr_int::SAMP_IT.place(SAMP_EVERY_SAMPLE)
+    }
+
+    const fn cnfg_rtor1(&self) -> u32 {
+        const RTOR_ENABLED: u32 = 1;
+        let Some(r2r) = self.r2r else {
+            return 0;
+        };
+        reg::cnfg_rtor1::WNDW.place(r2r.window.wndw)
+            | reg::cnfg_rtor1::GAIN.place(r2r.gain as u32)
+            | reg::cnfg_rtor1::EN_RTOR.place(RTOR_ENABLED)
+            | reg::cnfg_rtor1::PAVG.place(r2r.peak_averaging.code)
+            | reg::cnfg_rtor1::PTSF.place(r2r.peak_threshold.ptsf)
+    }
+
+    const fn cnfg_rtor2(&self) -> u32 {
+        let Some(r2r) = self.r2r else {
+            return 0;
+        };
+        reg::cnfg_rtor2::HOFF.place(r2r.min_hold_off.hoff)
+            | reg::cnfg_rtor2::RAVG.place(r2r.interval_averaging.code)
+            | reg::cnfg_rtor2::RHSF.place(r2r.hold_off_scale.rhsf)
     }
 }
 
@@ -400,70 +479,193 @@ impl Default for HoldOffScale {
 mod tests {
     use super::*;
 
-    #[test]
-    fn default_config_encodes_cnfg_ecg_reset_value() {
-        assert_eq!(Config::default().encode().cnfg_ecg, 0x80_50_00);
+    fn with(change: impl FnOnce(&mut Config)) -> Config {
+        let mut cfg = Config::default();
+        change(&mut cfg);
+        cfg
+    }
+
+    fn rate(sample_rate: SampleRate) -> Config {
+        with(|c| c.sample_rate = sample_rate)
+    }
+
+    fn bias(change: impl FnOnce(&mut LeadBias)) -> Config {
+        with(|c| change(c.lead_bias.as_mut().expect("default has a lead bias")))
+    }
+
+    fn r2r(change: impl FnOnce(&mut R2r)) -> Config {
+        with(|c| change(c.r2r.as_mut().expect("default has R-to-R on")))
     }
 
     #[test]
-    fn each_gain_encodes_its_table_28_code() {
-        const CASES: [(Gain, u32); 4] = [
-            (Gain::X20, 0b00),
-            (Gain::X40, 0b01),
-            (Gain::X80, 0b10),
-            (Gain::X160, 0b11),
+    fn cnfg_gen_encoding() {
+        // EN_ULP_LON[23:22], FMSTR[21:20], EN_ECG[19], EN_DCLOFF[13:12], EN_RBIAS[5:4],
+        // RBIASV[3:2], RBIASP[1], RBIASN[0] (Table 20).
+        #[expect(
+            clippy::mistyped_literal_suffixes,
+            reason = "0x08_00_16 is grouped in bytes, not suffixed i16"
+        )]
+        let cases = [
+            (Config::default(), 0x08_00_17),
+            (rate(SampleRate::Sps512(LowPass512::Hz40)), 0x08_00_17),
+            (rate(SampleRate::Sps256(LowPass256::Hz40)), 0x08_00_17),
+            (rate(SampleRate::Sps500(LowPass512::Hz40)), 0x18_00_17),
+            (rate(SampleRate::Sps250(LowPass256::Hz40)), 0x18_00_17),
+            (rate(SampleRate::Sps125(LowPass128::Hz28)), 0x18_00_17),
+            (rate(SampleRate::Sps200(LowPass200::Hz40)), 0x28_00_17),
+            (rate(SampleRate::Sps199_8(LowPass200::Hz40)), 0x38_00_17),
+            (with(|c| c.lead_bias = None), 0x08_00_00),
+            (
+                bias(|b| b.resistance = LeadBiasResistance::MOhm50),
+                0x08_00_13,
+            ),
+            (
+                bias(|b| b.resistance = LeadBiasResistance::MOhm200),
+                0x08_00_1B,
+            ),
+            (bias(|b| b.ecgp = false), 0x08_00_15),
+            (bias(|b| b.ecgn = false), 0x08_00_16),
         ];
-        for (gain, code) in CASES {
-            let cfg = Config {
-                gain,
-                ..Config::default()
-            };
-            let word = cfg.encode().cnfg_ecg;
-            assert_eq!(reg::cnfg_ecg::GAIN.extract(word), code, "{gain:?}");
+        for (cfg, word) in cases {
+            assert_eq!(cfg.encode().cnfg_gen, word, "{cfg:?}");
         }
     }
 
     #[test]
-    fn each_high_pass_encodes_its_table_28_code() {
-        const CASES: [(HighPass, u32); 2] = [(HighPass::Bypass, 0), (HighPass::Hz0_5, 1)];
-        for (high_pass, code) in CASES {
-            let cfg = Config {
-                high_pass,
-                ..Config::default()
-            };
-            let word = cfg.encode().cnfg_ecg;
-            assert_eq!(reg::cnfg_ecg::DHPF.extract(word), code, "{high_pass:?}");
+    fn cnfg_emux_encoding() {
+        // POL[23], OPENP[21], OPENN[20], CALP_SEL[19:18], CALN_SEL[17:16] (Table 25).
+        let cases = [
+            (Config::default(), 0x00_00_00),
+            (with(|c| c.polarity = Polarity::Inverted), 0x80_00_00),
+        ];
+        for (cfg, word) in cases {
+            assert_eq!(cfg.encode().cnfg_emux, word, "{cfg:?}");
         }
     }
 
     #[test]
-    fn each_sample_rate_encodes_its_table_29_rate_and_low_pass() {
-        // (sample rate, RATE, DLPF)
-        const CASES: [(SampleRate, u32, u32); 15] = [
-            (SampleRate::Sps512(LowPass512::Bypass), 0b00, 0b00),
-            (SampleRate::Sps512(LowPass512::Hz40), 0b00, 0b01),
-            (SampleRate::Sps512(LowPass512::Hz100), 0b00, 0b10),
-            (SampleRate::Sps512(LowPass512::Hz150), 0b00, 0b11),
-            (SampleRate::Sps256(LowPass256::Bypass), 0b01, 0b00),
-            (SampleRate::Sps256(LowPass256::Hz40), 0b01, 0b01),
-            (SampleRate::Sps256(LowPass256::Hz100), 0b01, 0b10),
-            (SampleRate::Sps128(LowPass128::Bypass), 0b10, 0b00),
-            (SampleRate::Sps128(LowPass128::Hz28), 0b10, 0b01),
-            (SampleRate::Sps500(LowPass512::Hz150), 0b00, 0b11),
-            (SampleRate::Sps250(LowPass256::Hz100), 0b01, 0b10),
-            (SampleRate::Sps125(LowPass128::Hz28), 0b10, 0b01),
-            (SampleRate::Sps200(LowPass200::Bypass), 0b10, 0b00),
-            (SampleRate::Sps200(LowPass200::Hz40), 0b10, 0b01),
-            (SampleRate::Sps199_8(LowPass200::Hz40), 0b10, 0b01),
+    fn cnfg_ecg_encoding() {
+        // RATE[23:22], GAIN[17:16], DHPF[14], DLPF[13:12] (Table 27).
+        let cases = [
+            (Config::default(), 0x80_50_00),
+            (with(|c| c.gain = Gain::X40), 0x81_50_00),
+            (with(|c| c.gain = Gain::X80), 0x82_50_00),
+            (with(|c| c.gain = Gain::X160), 0x83_50_00),
+            (with(|c| c.high_pass = HighPass::Bypass), 0x80_10_00),
+            (rate(SampleRate::Sps512(LowPass512::Bypass)), 0x00_40_00),
+            (rate(SampleRate::Sps512(LowPass512::Hz40)), 0x00_50_00),
+            (rate(SampleRate::Sps512(LowPass512::Hz100)), 0x00_60_00),
+            (rate(SampleRate::Sps512(LowPass512::Hz150)), 0x00_70_00),
+            (rate(SampleRate::Sps256(LowPass256::Bypass)), 0x40_40_00),
+            (rate(SampleRate::Sps256(LowPass256::Hz40)), 0x40_50_00),
+            (rate(SampleRate::Sps256(LowPass256::Hz100)), 0x40_60_00),
+            (rate(SampleRate::Sps128(LowPass128::Bypass)), 0x80_40_00),
+            (rate(SampleRate::Sps500(LowPass512::Hz150)), 0x00_70_00),
+            (rate(SampleRate::Sps250(LowPass256::Hz100)), 0x40_60_00),
+            (rate(SampleRate::Sps125(LowPass128::Hz28)), 0x80_50_00),
+            (rate(SampleRate::Sps200(LowPass200::Bypass)), 0x80_40_00),
+            (rate(SampleRate::Sps200(LowPass200::Hz40)), 0x80_50_00),
+            (rate(SampleRate::Sps199_8(LowPass200::Hz40)), 0x80_50_00),
         ];
-        for (sample_rate, rate, dlpf) in CASES {
-            let cfg = Config {
-                sample_rate,
-                ..Config::default()
-            };
-            let word = cfg.encode().cnfg_ecg;
-            assert_eq!(reg::cnfg_ecg::RATE.extract(word), rate, "{sample_rate:?}");
-            assert_eq!(reg::cnfg_ecg::DLPF.extract(word), dlpf, "{sample_rate:?}");
+        for (cfg, word) in cases {
+            assert_eq!(cfg.encode().cnfg_ecg, word, "{cfg:?}");
+        }
+    }
+
+    #[test]
+    fn mngr_int_encoding() {
+        // EFIT[23:19], CLR_FAST[6], CLR_RRINT[5:4], CLR_SAMP[2], SAMP_IT[1:0] (Table 11).
+        let cases = [
+            (Config::default(), 0x78_00_54),
+            (
+                with(|c| c.fifo_threshold = FifoThreshold::new::<1>()),
+                0x00_00_54,
+            ),
+            (
+                with(|c| c.fifo_threshold = FifoThreshold::new::<32>()),
+                0xF8_00_54,
+            ),
+        ];
+        for (cfg, word) in cases {
+            assert_eq!(cfg.encode().mngr_int, word, "{cfg:?}");
+        }
+    }
+
+    #[test]
+    fn cnfg_rtor1_encoding() {
+        // WNDW[23:20], GAIN[19:16], EN_RTOR[15], PAVG[13:12], PTSF[11:8] (Table 30).
+        let cases = [
+            (Config::default(), 0x3F_A3_00),
+            (with(|c| c.r2r = None), 0x00_00_00),
+            (r2r(|r| r.window = R2rWindow::new::<6>()), 0x0F_A3_00),
+            (r2r(|r| r.window = R2rWindow::new::<28>()), 0xBF_A3_00),
+            (r2r(|r| r.gain = R2rGain::X1), 0x30_A3_00),
+            (r2r(|r| r.gain = R2rGain::X2), 0x31_A3_00),
+            (r2r(|r| r.gain = R2rGain::X4), 0x32_A3_00),
+            (r2r(|r| r.gain = R2rGain::X8), 0x33_A3_00),
+            (r2r(|r| r.gain = R2rGain::X16), 0x34_A3_00),
+            (r2r(|r| r.gain = R2rGain::X32), 0x35_A3_00),
+            (r2r(|r| r.gain = R2rGain::X64), 0x36_A3_00),
+            (r2r(|r| r.gain = R2rGain::X128), 0x37_A3_00),
+            (r2r(|r| r.gain = R2rGain::X256), 0x38_A3_00),
+            (r2r(|r| r.gain = R2rGain::X512), 0x39_A3_00),
+            (r2r(|r| r.gain = R2rGain::X1024), 0x3A_A3_00),
+            (r2r(|r| r.gain = R2rGain::X2048), 0x3B_A3_00),
+            (r2r(|r| r.gain = R2rGain::X4096), 0x3C_A3_00),
+            (r2r(|r| r.gain = R2rGain::X8192), 0x3D_A3_00),
+            (r2r(|r| r.gain = R2rGain::X16384), 0x3E_A3_00),
+            (
+                r2r(|r| r.peak_averaging = R2rAveraging::new::<2>()),
+                0x3F_83_00,
+            ),
+            (
+                r2r(|r| r.peak_averaging = R2rAveraging::new::<16>()),
+                0x3F_B3_00,
+            ),
+            (
+                r2r(|r| r.peak_threshold = PeakThreshold::new::<1>()),
+                0x3F_A0_00,
+            ),
+            (
+                r2r(|r| r.peak_threshold = PeakThreshold::new::<16>()),
+                0x3F_AF_00,
+            ),
+        ];
+        for (cfg, word) in cases {
+            assert_eq!(cfg.encode().cnfg_rtor1, word, "{cfg:?}");
+        }
+    }
+
+    #[test]
+    fn cnfg_rtor2_encoding() {
+        // HOFF[21:16], RAVG[13:12], RHSF[10:8] (Table 30).
+        let cases = [
+            (Config::default(), 0x20_24_00),
+            (with(|c| c.r2r = None), 0x00_00_00),
+            (r2r(|r| r.min_hold_off = MinHoldOff::new::<0>()), 0x00_24_00),
+            (
+                r2r(|r| r.min_hold_off = MinHoldOff::new::<63>()),
+                0x3F_24_00,
+            ),
+            (
+                r2r(|r| r.interval_averaging = R2rAveraging::new::<2>()),
+                0x20_04_00,
+            ),
+            (
+                r2r(|r| r.interval_averaging = R2rAveraging::new::<16>()),
+                0x20_34_00,
+            ),
+            (
+                r2r(|r| r.hold_off_scale = HoldOffScale::new::<0>()),
+                0x20_20_00,
+            ),
+            (
+                r2r(|r| r.hold_off_scale = HoldOffScale::new::<7>()),
+                0x20_27_00,
+            ),
+        ];
+        for (cfg, word) in cases {
+            assert_eq!(cfg.encode().cnfg_rtor2, word, "{cfg:?}");
         }
     }
 }
