@@ -32,6 +32,8 @@
 - A new driver is added to `members` and `default-members` in the root
   `Cargo.toml`, and its `Cargo.toml` has `[lints] workspace = true`.
 - Register field constants live in `reg.rs`, named exactly as in the datasheet.
+- The public API uses descriptive names, each with its datasheet name as
+  `#[doc(alias = "...")]`.
 - Flatten submodules with `pub use <mod>::*;` so the public API is addressed as
   `max30003::…`, not through the submodule.
 
