@@ -17,6 +17,8 @@
   `#![cfg_attr(not(test), no_std)]`, with no `alloc` and no global allocator.
 - Declare data at the smallest scope that satisfies its use.
 - Keep the happy path unindented; reject failures early with returns.
+- `assert!` and its variants appear only inside `const { … }` and in host
+  tests. Check a value known only at runtime by returning a `Result`.
 - A function returning `bool` starts with a verb (`is_ready`, `has_data`).
 - Import types bare (`use core::fmt::Write;`); call functions and constants
   through their module (`reg::read`). Prefix a type only on a name collision
