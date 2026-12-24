@@ -23,12 +23,13 @@ const fn write_cmd_word(addr: u8) -> u8 {
 #[derive(Debug)]
 pub struct Max30003<SPI> {
     spi: SPI,
+    config: Config,
 }
 
 impl<SPI: SpiDevice> Max30003<SPI> {
     #[must_use]
-    pub const fn new(spi: SPI) -> Self {
-        Self { spi }
+    pub const fn new(spi: SPI, config: Config) -> Self {
+        Self { spi, config }
     }
 
     pub fn release(self) -> SPI {
@@ -37,7 +38,6 @@ impl<SPI: SpiDevice> Max30003<SPI> {
 
     pub async fn init(
         &mut self,
-        config: &Config,
         delay: &mut impl DelayNs,
     ) -> Result<DeviceInfo, Error<SPI::Error>> {
         const ENABLED: u32 = 1;
@@ -55,7 +55,7 @@ impl<SPI: SpiDevice> Max30003<SPI> {
 
         self.reset_to_defaults().await?;
         let dev_info = self.verify_device().await?;
-        for (addr, word) in config.encode().registers() {
+        for (addr, word) in self.config.encode().registers() {
             self.write_reg(addr, word).await?;
         }
         self.wait_for_pll_lock(delay).await?;
@@ -141,6 +141,10 @@ mod tests {
 
     const PLL_UNLOCKED: u32 = 0x00_01_00;
 
+    fn new_device(expectations: &[Transaction<u8>]) -> Max30003<Mock<u8>> {
+        Max30003::new(Mock::new(expectations), Config::default())
+    }
+
     fn expected_write(addr: u8, word: u32) -> Vec<Transaction<u8>> {
         let [_, d0, d1, d2] = u32::to_be_bytes(word);
         vec![
@@ -177,8 +181,7 @@ mod tests {
             Transaction::write_vec(vec![write_cmd_word(0x09), 0x00, 0x00, 0x00]),
             Transaction::transaction_end(),
         ];
-        let spi = Mock::new(&expectations);
-        let mut dev = Max30003::new(spi);
+        let mut dev = new_device(&expectations);
 
         embassy_futures::block_on(dev.restart_ecg()).unwrap();
         dev.release().done();
@@ -192,7 +195,7 @@ mod tests {
             Transaction::read_vec(vec![0x12, 0x34, 0x56]),
             Transaction::transaction_end(),
         ];
-        let mut dev = Max30003::new(Mock::new(&expectations));
+        let mut dev = new_device(&expectations);
         let data = embassy_futures::block_on(dev.read_reg(reg::INFO)).unwrap();
 
         assert_eq!(data, 0x12_34_56);
@@ -206,7 +209,7 @@ mod tests {
             Transaction::write_vec(vec![0x12, 0xAB, 0xCD, 0xEF]),
             Transaction::transaction_end(),
         ];
-        let mut dev = Max30003::new(Mock::new(&expectations));
+        let mut dev = new_device(&expectations);
 
         embassy_futures::block_on(dev.write_reg(reg::SYNCH, 0xAB_CD_EF)).unwrap();
         dev.release().done();
@@ -220,7 +223,7 @@ mod tests {
             Transaction::read_vec(vec![0x53, 0x12, 0x34]),
             Transaction::transaction_end(),
         ];
-        let mut dev = Max30003::new(Mock::new(&expectations));
+        let mut dev = new_device(&expectations);
         let info = embassy_futures::block_on(dev.verify_device()).unwrap();
 
         assert_eq!(info.revision_id(), 0x3);
@@ -235,7 +238,7 @@ mod tests {
             Transaction::read_vec(vec![0x12, 0x34, 0x56]),
             Transaction::transaction_end(),
         ];
-        let mut dev = Max30003::new(Mock::new(&expectations));
+        let mut dev = new_device(&expectations);
         let result = embassy_futures::block_on(dev.verify_device());
 
         assert!(
@@ -249,8 +252,7 @@ mod tests {
     fn init_configures_then_synchs_after_pll_lock_then_enables_interrupts() {
         const EN_INT_WORD: u32 = 0xF0_01_03;
         const EN_INT2_WORD: u32 = 0x00_04_03;
-        let config = Config::default();
-        let words = config.encode();
+        let words = Config::default().encode();
         let expectations = [
             expected_write(reg::SW_RST, 0),
             expected_write(reg::NO_OP, 0),
@@ -268,8 +270,8 @@ mod tests {
             expected_write(reg::EN_INT2, EN_INT2_WORD),
         ]
         .concat();
-        let mut dev = Max30003::new(Mock::new(&expectations));
-        let info = embassy_futures::block_on(dev.init(&config, &mut NoopDelay::new())).unwrap();
+        let mut dev = new_device(&expectations);
+        let info = embassy_futures::block_on(dev.init(&mut NoopDelay::new())).unwrap();
 
         assert_eq!(info.revision_id(), 0x3);
         dev.release().done();
@@ -281,7 +283,7 @@ mod tests {
             vec![expected_read(reg::STATUS, PLL_UNLOCKED); MAX_PLL_POLLS as usize].concat();
         let waits =
             vec![delay::Transaction::delay_ms(PLL_POLL_INTERVAL_MS); MAX_PLL_POLLS as usize];
-        let mut dev = Max30003::new(Mock::new(&status_reads));
+        let mut dev = new_device(&status_reads);
         let mut delay = CheckedDelay::new(&waits);
         let result = embassy_futures::block_on(dev.wait_for_pll_lock(&mut delay));
 
