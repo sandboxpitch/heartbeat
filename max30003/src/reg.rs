@@ -29,6 +29,13 @@ impl Field {
         let mask = !(u32::MAX << 1 << self.msb);
         (word & mask) >> self.lsb
     }
+
+    /// Masks `value` to the field's width, so an oversized value can't spill
+    /// into the neighboring fields.
+    pub(crate) const fn place(self, value: u32) -> u32 {
+        let mask = !(u32::MAX << 1 << self.msb) & (u32::MAX << self.lsb);
+        (value << self.lsb) & mask
+    }
 }
 
 // The datasheet names both 0x00 and 0x7F NO_OP (p. 26).
@@ -394,6 +401,34 @@ mod tests {
         ];
         for (case, field, word, expected) in CASES {
             assert_eq!(field.extract(word), expected, "{case}");
+        }
+    }
+
+    #[test]
+    fn place_shifts_the_value_into_the_field() {
+        const CASES: [(&str, Field, u32, u32); 5] = [
+            ("moves value to field", cnfg_ecg::GAIN, 0b10, 0x02_00_00),
+            ("set bit 0", status::LDOFF_NL, 1, 0x00_00_01),
+            ("field at top of word", info::PATTERN, 0b0101, 0x50_00_00),
+            ("too wide, masked", cnfg_ecg::DLPF, 0b111, 0x00_30_00),
+            ("widest field", ecg_fifo::DATA, 0x3_FF_FF, 0xFF_FF_C0),
+        ];
+        for (case, field, value, expected) in CASES {
+            assert_eq!(field.place(value), expected, "{case}");
+        }
+    }
+
+    #[test]
+    fn extract_undoes_place() {
+        const CASES: [(&str, Field, u32); 5] = [
+            ("2-bit field", cnfg_ecg::GAIN, 0b10),
+            ("5-bit field", mngr_int::EFIT, 0b1_0110),
+            ("bit 0", status::LDOFF_NL, 1),
+            ("11-bit field", cnfg_cal::THIGH, 0x5A5),
+            ("widest field", ecg_fifo::DATA, 0x2_AA_AA),
+        ];
+        for (case, field, value) in CASES {
+            assert_eq!(field.extract(field.place(value)), value, "{case}");
         }
     }
 
