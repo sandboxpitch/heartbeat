@@ -59,59 +59,59 @@ impl Default for SampleRate {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum LowPass512 {
-    Bypass,
+    Bypass = 0b00,
     #[default]
-    Hz40,
-    Hz100,
-    Hz150,
+    Hz40 = 0b01,
+    Hz100 = 0b10,
+    Hz150 = 0b11,
 }
 
 #[doc(alias = "DLPF")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum LowPass256 {
-    Bypass,
+    Bypass = 0b00,
     #[default]
-    Hz40,
-    Hz100,
+    Hz40 = 0b01,
+    Hz100 = 0b10,
 }
 
 #[doc(alias = "DLPF")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum LowPass200 {
-    Bypass,
+    Bypass = 0b00,
     #[default]
-    Hz40,
+    Hz40 = 0b01,
 }
 
 #[doc(alias = "DLPF")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum LowPass128 {
-    Bypass,
+    Bypass = 0b00,
     #[default]
-    Hz28,
+    Hz28 = 0b01,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Gain {
     #[default]
-    X20,
-    X40,
-    X80,
-    X160,
+    X20 = 0b00,
+    X40 = 0b01,
+    X80 = 0b10,
+    X160 = 0b11,
 }
 
 #[doc(alias = "DHPF")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum HighPass {
-    Bypass,
+    Bypass = 0,
     /// Table 28's corner; p. 19 says 0.4 Hz.
     #[default]
-    Hz0_5,
+    Hz0_5 = 1,
 }
 
 #[doc(alias = "POL")]
@@ -119,8 +119,8 @@ pub enum HighPass {
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Polarity {
     #[default]
-    NonInverted,
-    Inverted,
+    NonInverted = 0,
+    Inverted = 1,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,10 +137,10 @@ pub struct LeadBias {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum LeadBiasResistance {
-    MOhm50,
+    MOhm50 = 0b00,
     #[default]
-    MOhm100,
-    MOhm200,
+    MOhm100 = 0b01,
+    MOhm200 = 0b10,
 }
 
 /// EINT leaves (32 − records) / sample rate to drain the FIFO before it
@@ -212,23 +212,23 @@ impl Default for R2rWindow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum R2rGain {
-    X1,
-    X2,
-    X4,
-    X8,
-    X16,
-    X32,
-    X64,
-    X128,
-    X256,
-    X512,
-    X1024,
-    X2048,
-    X4096,
-    X8192,
-    X16384,
+    X1 = 0b0000,
+    X2 = 0b0001,
+    X4 = 0b0010,
+    X8 = 0b0011,
+    X16 = 0b0100,
+    X32 = 0b0101,
+    X64 = 0b0110,
+    X128 = 0b0111,
+    X256 = 0b1000,
+    X512 = 0b1001,
+    X1024 = 0b1010,
+    X2048 = 0b1011,
+    X4096 = 0b1100,
+    X8192 = 0b1101,
+    X16384 = 0b1110,
     #[default]
-    AutoScale,
+    AutoScale = 0b1111,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
