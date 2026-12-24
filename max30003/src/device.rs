@@ -42,20 +42,15 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         Ok(u32::from_be_bytes([0, d0, d1, d2]))
     }
 
-    async fn write_reg(
-        &mut self,
-        addr: u8,
-        data: [u8; DATA_WORD_LEN],
-    ) -> Result<(), Error<SPI::Error>> {
-        let [d0, d1, d2] = data;
+    async fn write_reg(&mut self, addr: u8, data: u32) -> Result<(), Error<SPI::Error>> {
+        let [_, d0, d1, d2] = u32::to_be_bytes(data);
         self.spi.write(&[write_cmd_word(addr), d0, d1, d2]).await?;
         Ok(())
     }
 
     async fn send_cmd(&mut self, addr: u8) -> Result<(), Error<SPI::Error>> {
-        // Execution occurs only if DIN[23:0] = 0x000000.
-        const DATA: [u8; DATA_WORD_LEN] = [0; DATA_WORD_LEN];
-        self.write_reg(addr, DATA).await
+        const EXEC_DATA: u32 = 0;
+        self.write_reg(addr, EXEC_DATA).await
     }
 
     #[doc(alias = "SYNCH")]
@@ -134,7 +129,7 @@ mod tests {
         ];
         let mut dev = Max30003::new(Mock::new(&expectations));
 
-        embassy_futures::block_on(dev.write_reg(reg::SYNCH, [0xAB, 0xCD, 0xEF])).unwrap();
+        embassy_futures::block_on(dev.write_reg(reg::SYNCH, 0xAB_CD_EF)).unwrap();
         dev.release().done();
     }
 
