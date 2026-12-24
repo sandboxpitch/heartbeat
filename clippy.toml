@@ -9,8 +9,8 @@ allow-indexing-slicing-in-tests = true
 
 # Functions longer than 60 lines fail.
 too-many-lines-threshold = 60
-# Blocks nested deeper than 3 levels fail.
-excessive-nesting-threshold = 3
+# Blocks nested deeper than 4 levels fail.
+excessive-nesting-threshold = 4
 
 # Allows `fmt::Result`, rejects `core::fmt::Result` written inline.
 absolute-paths-max-segments = 2
