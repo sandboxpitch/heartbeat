@@ -148,15 +148,18 @@ pub enum LeadBiasResistance {
 #[doc(alias = "EFIT")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct FifoThreshold(u8);
+pub struct FifoThreshold {
+    efit: u32,
+}
 
 impl FifoThreshold {
-    /// `RECORDS` from 1 to 32.
     #[must_use]
     pub const fn new<const RECORDS: u8>() -> Self {
         const FIFO_DEPTH: u8 = 32;
         const { assert!(RECORDS >= 1 && RECORDS <= FIFO_DEPTH) };
-        Self(RECORDS)
+        Self {
+            efit: const { (RECORDS - 1) as u32 },
+        }
     }
 }
 
@@ -187,7 +190,9 @@ pub struct R2r {
 #[doc(alias = "WNDW")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct R2rWindow(u8);
+pub struct R2rWindow {
+    wndw: u32,
+}
 
 impl R2rWindow {
     /// Even `PERIODS` from 6 to 28.
@@ -197,7 +202,9 @@ impl R2rWindow {
         const MAX: u8 = 28;
         const STEP: u8 = 2;
         const { assert!(PERIODS >= MIN && PERIODS <= MAX && PERIODS.is_multiple_of(STEP)) };
-        Self(PERIODS)
+        Self {
+            wndw: const { ((PERIODS - MIN) / STEP) as u32 },
+        }
     }
 }
 
@@ -233,7 +240,9 @@ pub enum R2rGain {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct R2rAveraging(u8);
+pub struct R2rAveraging {
+    code: u32,
+}
 
 impl R2rAveraging {
     /// `FACTOR` of 2, 4, 8 or 16.
@@ -242,7 +251,9 @@ impl R2rAveraging {
         const MIN: u8 = 2;
         const MAX: u8 = 16;
         const { assert!(FACTOR >= MIN && FACTOR <= MAX && FACTOR.is_power_of_two()) };
-        Self(FACTOR)
+        Self {
+            code: const { FACTOR.trailing_zeros() - 1 },
+        }
     }
 }
 
@@ -256,7 +267,9 @@ impl Default for R2rAveraging {
 #[doc(alias = "PTSF")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct PeakThreshold(u8);
+pub struct PeakThreshold {
+    ptsf: u32,
+}
 
 impl PeakThreshold {
     /// `SIXTEENTHS` of the peak average, from 1 to 16.
@@ -264,7 +277,9 @@ impl PeakThreshold {
     pub const fn new<const SIXTEENTHS: u8>() -> Self {
         const MAX: u8 = 16;
         const { assert!(SIXTEENTHS >= 1 && SIXTEENTHS <= MAX) };
-        Self(SIXTEENTHS)
+        Self {
+            ptsf: const { (SIXTEENTHS - 1) as u32 },
+        }
     }
 }
 
@@ -279,7 +294,9 @@ impl Default for PeakThreshold {
 #[doc(alias = "HOFF")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct MinHoldOff(u8);
+pub struct MinHoldOff {
+    hoff: u32,
+}
 
 impl MinHoldOff {
     /// `PERIODS` from 0 to 63.
@@ -287,7 +304,9 @@ impl MinHoldOff {
     pub const fn new<const PERIODS: u8>() -> Self {
         const MAX: u8 = 63;
         const { assert!(PERIODS <= MAX) };
-        Self(PERIODS)
+        Self {
+            hoff: PERIODS as u32,
+        }
     }
 }
 
@@ -301,7 +320,9 @@ impl Default for MinHoldOff {
 #[doc(alias = "RHSF")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct HoldOffScale(u8);
+pub struct HoldOffScale {
+    rhsf: u32,
+}
 
 impl HoldOffScale {
     /// `EIGHTHS` of the average R-to-R interval, from 0 to 7; 0 leaves
@@ -310,7 +331,9 @@ impl HoldOffScale {
     pub const fn new<const EIGHTHS: u8>() -> Self {
         const MAX: u8 = 7;
         const { assert!(EIGHTHS <= MAX) };
-        Self(EIGHTHS)
+        Self {
+            rhsf: EIGHTHS as u32,
+        }
     }
 }
 
