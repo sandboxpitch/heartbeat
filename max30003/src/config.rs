@@ -1,3 +1,5 @@
+use crate::reg;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Config {
@@ -33,6 +35,31 @@ impl Default for Config {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConfigWords {
+    pub(crate) cnfg_ecg: u32,
+}
+
+impl Config {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "init doesn't write the config words yet")
+    )]
+    pub(crate) const fn encode(&self) -> ConfigWords {
+        ConfigWords {
+            cnfg_ecg: self.cnfg_ecg(),
+        }
+    }
+
+    const fn cnfg_ecg(&self) -> u32 {
+        let (_, rate) = self.sample_rate.fmstr_and_rate();
+        reg::cnfg_ecg::RATE.place(rate)
+            | reg::cnfg_ecg::GAIN.place(self.gain as u32)
+            | reg::cnfg_ecg::DHPF.place(self.high_pass as u32)
+            | reg::cnfg_ecg::DLPF.place(self.sample_rate.dlpf())
+    }
+}
+
 /// FMSTR and RATE together, carrying the low-pass options Table 29 supports at
 /// that rate: the chip silently falls back to DLPF = 01 for any other (p. 38).
 #[doc(alias("RATE", "FMSTR"))]
@@ -52,6 +79,31 @@ pub enum SampleRate {
 impl Default for SampleRate {
     fn default() -> Self {
         Self::Sps128(LowPass128::default())
+    }
+}
+
+impl SampleRate {
+    const fn fmstr_and_rate(self) -> (u32, u32) {
+        // (FMSTR, RATE), Table 29.
+        match self {
+            Self::Sps512(_) => (0b00, 0b00),
+            Self::Sps256(_) => (0b00, 0b01),
+            Self::Sps128(_) => (0b00, 0b10),
+            Self::Sps500(_) => (0b01, 0b00),
+            Self::Sps250(_) => (0b01, 0b01),
+            Self::Sps125(_) => (0b01, 0b10),
+            Self::Sps200(_) => (0b10, 0b10),
+            Self::Sps199_8(_) => (0b11, 0b10),
+        }
+    }
+
+    const fn dlpf(self) -> u32 {
+        match self {
+            Self::Sps512(low_pass) | Self::Sps500(low_pass) => low_pass as u32,
+            Self::Sps256(low_pass) | Self::Sps250(low_pass) => low_pass as u32,
+            Self::Sps128(low_pass) | Self::Sps125(low_pass) => low_pass as u32,
+            Self::Sps200(low_pass) | Self::Sps199_8(low_pass) => low_pass as u32,
+        }
     }
 }
 
@@ -341,5 +393,77 @@ impl Default for HoldOffScale {
     fn default() -> Self {
         const EIGHTHS: u8 = 4;
         Self::new::<EIGHTHS>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_encodes_cnfg_ecg_reset_value() {
+        assert_eq!(Config::default().encode().cnfg_ecg, 0x80_50_00);
+    }
+
+    #[test]
+    fn each_gain_encodes_its_table_28_code() {
+        const CASES: [(Gain, u32); 4] = [
+            (Gain::X20, 0b00),
+            (Gain::X40, 0b01),
+            (Gain::X80, 0b10),
+            (Gain::X160, 0b11),
+        ];
+        for (gain, code) in CASES {
+            let cfg = Config {
+                gain,
+                ..Config::default()
+            };
+            let word = cfg.encode().cnfg_ecg;
+            assert_eq!(reg::cnfg_ecg::GAIN.extract(word), code, "{gain:?}");
+        }
+    }
+
+    #[test]
+    fn each_high_pass_encodes_its_table_28_code() {
+        const CASES: [(HighPass, u32); 2] = [(HighPass::Bypass, 0), (HighPass::Hz0_5, 1)];
+        for (high_pass, code) in CASES {
+            let cfg = Config {
+                high_pass,
+                ..Config::default()
+            };
+            let word = cfg.encode().cnfg_ecg;
+            assert_eq!(reg::cnfg_ecg::DHPF.extract(word), code, "{high_pass:?}");
+        }
+    }
+
+    #[test]
+    fn each_sample_rate_encodes_its_table_29_rate_and_low_pass() {
+        // (sample rate, RATE, DLPF)
+        const CASES: [(SampleRate, u32, u32); 15] = [
+            (SampleRate::Sps512(LowPass512::Bypass), 0b00, 0b00),
+            (SampleRate::Sps512(LowPass512::Hz40), 0b00, 0b01),
+            (SampleRate::Sps512(LowPass512::Hz100), 0b00, 0b10),
+            (SampleRate::Sps512(LowPass512::Hz150), 0b00, 0b11),
+            (SampleRate::Sps256(LowPass256::Bypass), 0b01, 0b00),
+            (SampleRate::Sps256(LowPass256::Hz40), 0b01, 0b01),
+            (SampleRate::Sps256(LowPass256::Hz100), 0b01, 0b10),
+            (SampleRate::Sps128(LowPass128::Bypass), 0b10, 0b00),
+            (SampleRate::Sps128(LowPass128::Hz28), 0b10, 0b01),
+            (SampleRate::Sps500(LowPass512::Hz150), 0b00, 0b11),
+            (SampleRate::Sps250(LowPass256::Hz100), 0b01, 0b10),
+            (SampleRate::Sps125(LowPass128::Hz28), 0b10, 0b01),
+            (SampleRate::Sps200(LowPass200::Bypass), 0b10, 0b00),
+            (SampleRate::Sps200(LowPass200::Hz40), 0b10, 0b01),
+            (SampleRate::Sps199_8(LowPass200::Hz40), 0b10, 0b01),
+        ];
+        for (sample_rate, rate, dlpf) in CASES {
+            let cfg = Config {
+                sample_rate,
+                ..Config::default()
+            };
+            let word = cfg.encode().cnfg_ecg;
+            assert_eq!(reg::cnfg_ecg::RATE.extract(word), rate, "{sample_rate:?}");
+            assert_eq!(reg::cnfg_ecg::DLPF.extract(word), dlpf, "{sample_rate:?}");
+        }
     }
 }
