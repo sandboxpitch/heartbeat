@@ -12,8 +12,8 @@ repository = "https://github.com/sandboxpitch/heartbeat"
 [workspace.lints.rust]
 # Every warning fails the build.
 warnings = "deny"
-# No `unsafe` unless the item has `#[expect(unsafe_code, reason = "...")]`.
-unsafe_code = "deny"
+# No `unsafe` anywhere; unlike `deny`, no `#[expect]` can lift it.
+unsafe_code = "forbid"
 # Every non-unit return value must be used.
 unused_results = "deny"
 # Every public type must implement `Debug`.

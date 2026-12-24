@@ -30,9 +30,7 @@
 - Before writing a driver, check for an official one (by the manufacturer or an
   established community crate). If one exists, ask before writing our own.
 - A new driver is added to `members` and `default-members` in the root
-  `Cargo.toml`, and its `lib.rs` starts with `#![forbid(unsafe_code)]`.
-- `unsafe` lives only in the firmware, each use under
-  `#[expect(unsafe_code, reason = "...")]`.
+  `Cargo.toml`, and its `Cargo.toml` has `[lints] workspace = true`.
 - Register field constants live in `reg.rs`, named exactly as in the datasheet.
 - Flatten submodules with `pub use <mod>::*;` so the public API is addressed as
   `max30003::…`, not through the submodule.
