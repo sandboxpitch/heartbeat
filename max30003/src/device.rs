@@ -148,6 +148,9 @@ mod tests {
     use embedded_hal_mock::eh1::spi::{Mock, Transaction};
 
     const PLL_UNLOCKED: u32 = 0x00_01_00;
+    const PLL_LOCKED: u32 = 0x00_00_00;
+    // SW_RST, SYNCH and FIFO_RST run only with this data word (pp. 30–31).
+    const EXEC_DATA: u32 = 0x00_00_00;
 
     fn new_device(expectations: &[Transaction<u8>]) -> Max30003<Mock<u8>> {
         Max30003::new(Mock::new(expectations), Config::default())
@@ -178,8 +181,8 @@ mod tests {
         const EN_INT2_WORD: u32 = 0x00_04_03;
         let words = Config::default().encode();
         let expectations = [
-            expected_write(reg::SW_RST, 0),
-            expected_write(reg::NO_OP, 0),
+            expected_write(reg::SW_RST, EXEC_DATA),
+            expected_write(reg::NO_OP, EXEC_DATA),
             expected_read(reg::INFO, 0x53_12_34),
             expected_write(reg::CNFG_GEN, words.cnfg_gen),
             expected_write(reg::CNFG_EMUX, words.cnfg_emux),
@@ -188,8 +191,8 @@ mod tests {
             expected_write(reg::CNFG_RTOR1, words.cnfg_rtor1),
             expected_write(reg::CNFG_RTOR2, words.cnfg_rtor2),
             expected_read(reg::STATUS, PLL_UNLOCKED),
-            expected_read(reg::STATUS, 0),
-            expected_write(reg::SYNCH, 0),
+            expected_read(reg::STATUS, PLL_LOCKED),
+            expected_write(reg::SYNCH, EXEC_DATA),
             expected_write(reg::EN_INT, EN_INT_WORD),
             expected_write(reg::EN_INT2, EN_INT2_WORD),
         ]
@@ -240,7 +243,7 @@ mod tests {
 
     #[test]
     fn restart_ecg_writes_zero_data_word_to_synch() {
-        let mut dev = new_device(&expected_write(reg::SYNCH, 0));
+        let mut dev = new_device(&expected_write(reg::SYNCH, EXEC_DATA));
 
         embassy_futures::block_on(dev.restart_ecg()).unwrap();
         dev.release().done();
