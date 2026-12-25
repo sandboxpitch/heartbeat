@@ -9,6 +9,8 @@ use embedded_hal_async::spi::{Operation, SpiDevice};
 const PLL_LOCK_TIMEOUT_MS: u32 = 1000;
 const PLL_POLL_INTERVAL_MS: u32 = 10;
 const MAX_PLL_POLLS: u32 = PLL_LOCK_TIMEOUT_MS / PLL_POLL_INTERVAL_MS;
+/// The value of a 1-bit `EN_*` field that switches on what the field controls.
+const ENABLED: u32 = 1;
 
 const fn read_cmd_word(addr: u8) -> u8 {
     const READ: u8 = 1;
@@ -32,15 +34,10 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         Self { spi, config }
     }
 
-    pub fn release(self) -> SPI {
-        self.spi
-    }
-
     pub async fn init(
         &mut self,
         delay: &mut impl DelayNs,
     ) -> Result<DeviceInfo, Error<SPI::Error>> {
-        const ENABLED: u32 = 1;
         // The enables share their register with INTB_TYPE, whose reset value
         // is 0b11 (p. 28).
         const OPEN_DRAIN_WITH_PULLUP: u32 = 0b11;
@@ -115,6 +112,13 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         self.send_cmd(reg::SYNCH).await
     }
 
+    #[doc(alias = "EN_ECG")]
+    pub async fn stop(&mut self) -> Result<(), Error<SPI::Error>> {
+        let ecg_off_word = self.config.encode().cnfg_gen & !reg::cnfg_gen::EN_ECG.place(ENABLED);
+        self.write_reg(reg::CNFG_GEN, ecg_off_word).await?;
+        self.clear_fifo().await
+    }
+
     #[doc(alias = "SW_RST")]
     pub async fn reset_to_defaults(&mut self) -> Result<(), Error<SPI::Error>> {
         self.send_cmd(reg::SW_RST).await?;
@@ -130,6 +134,10 @@ impl<SPI: SpiDevice> Max30003<SPI> {
     pub async fn verify_device(&mut self) -> Result<DeviceInfo, Error<SPI::Error>> {
         let word = self.read_reg(reg::INFO).await?;
         DeviceInfo::new(word).ok_or(Error::WrongDevice(word))
+    }
+
+    pub fn release(self) -> SPI {
+        self.spi
     }
 }
 
