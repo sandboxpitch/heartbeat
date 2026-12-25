@@ -39,6 +39,19 @@
 - Flatten submodules with `pub use <mod>::*;` so the public API is addressed as
   `max30003::…`, not through the submodule.
 
+## Datasheet
+
+- The datasheet in `docs/datasheets/` is the ground truth for how a chip
+  behaves. Application notes, vendor code and recalled knowledge never
+  override it.
+- Every claim about the chip, whether in code, comments, commit messages or
+  reviews, must be stated in the datasheet. Cite the page, as in `(p. 28)`.
+- A reason or an assumption with no page behind it is not a fact. If the
+  datasheet is silent, say so, name the terms searched, and mark the claim
+  as unverified until it is checked on the chip.
+- When a reason depends on the author's intent, not on the datasheet, ask
+  the author instead of inferring it.
+
 ## Git Workflow
 
 - Commits follow
