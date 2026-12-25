@@ -91,10 +91,20 @@ impl<SPI: SpiDevice> Max30003<SPI> {
     }
 
     #[doc(alias = "EN_ECG")]
+    pub async fn start(&mut self, delay: &mut impl DelayNs) -> Result<(), Error<SPI::Error>> {
+        let words = self.config.encode();
+        self.write_reg(reg::CNFG_GEN, words.cnfg_gen).await?;
+        // In case EN_RTOR was dropped while EN_ECG was off; p. 40 doesn't say
+        // whether it is, so this is unverified.
+        self.write_reg(reg::CNFG_RTOR1, words.cnfg_rtor1).await?;
+        self.wait_for_pll_lock(delay).await?;
+        self.restart_ecg().await
+    }
+
+    #[doc(alias = "EN_ECG")]
     pub async fn stop(&mut self) -> Result<(), Error<SPI::Error>> {
         let ecg_off_word = self.config.encode().cnfg_gen & !reg::cnfg_gen::EN_ECG.place(ENABLED);
-        self.write_reg(reg::CNFG_GEN, ecg_off_word).await?;
-        self.clear_fifo().await
+        self.write_reg(reg::CNFG_GEN, ecg_off_word).await
     }
 
     #[doc(alias = "FIFO_RST")]
@@ -246,6 +256,34 @@ mod tests {
         let mut dev = new_device(&expected_write(reg::SYNCH, EXEC_DATA));
 
         embassy_futures::block_on(dev.restart_ecg()).unwrap();
+        dev.release().done();
+    }
+
+    #[test]
+    fn start_enables_ecg_and_rtor_then_synchs_after_pll_lock() {
+        let words = Config::default().encode();
+        let expectations = [
+            expected_write(reg::CNFG_GEN, words.cnfg_gen),
+            expected_write(reg::CNFG_RTOR1, words.cnfg_rtor1),
+            expected_read(reg::STATUS, PLL_UNLOCKED),
+            expected_read(reg::STATUS, PLL_LOCKED),
+            expected_write(reg::SYNCH, EXEC_DATA),
+        ]
+        .concat();
+        let mut dev = new_device(&expectations);
+
+        embassy_futures::block_on(dev.start(&mut NoopDelay::new())).unwrap();
+        dev.release().done();
+    }
+
+    #[test]
+    fn stop_clears_only_en_ecg_in_cnfg_gen() {
+        // EN_ECG[19] (Table 20).
+        const EN_ECG_BIT: u32 = 0x08_00_00;
+        let words = Config::default().encode();
+        let mut dev = new_device(&expected_write(reg::CNFG_GEN, words.cnfg_gen & !EN_ECG_BIT));
+
+        embassy_futures::block_on(dev.stop()).unwrap();
         dev.release().done();
     }
 
