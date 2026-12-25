@@ -12,16 +12,6 @@ const MAX_PLL_POLLS: u32 = PLL_LOCK_TIMEOUT_MS / PLL_POLL_INTERVAL_MS;
 /// The value of a 1-bit `EN_*` field that switches on what the field controls.
 const ENABLED: u32 = 1;
 
-const fn read_cmd_word(addr: u8) -> u8 {
-    const READ: u8 = 1;
-    (addr << 1) | READ
-}
-
-const fn write_cmd_word(addr: u8) -> u8 {
-    const WRITE: u8 = 0;
-    (addr << 1) | WRITE
-}
-
 #[derive(Debug)]
 pub struct Max30003<SPI> {
     spi: SPI,
@@ -64,6 +54,18 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         Ok(dev_info)
     }
 
+    #[doc(alias = "SW_RST")]
+    pub async fn reset_to_defaults(&mut self) -> Result<(), Error<SPI::Error>> {
+        self.send_cmd(reg::SW_RST).await?;
+        // INFO reads back invalid data if it is the first command after SW_RST.
+        self.send_cmd(reg::NO_OP).await
+    }
+
+    pub async fn verify_device(&mut self) -> Result<DeviceInfo, Error<SPI::Error>> {
+        let word = self.read_reg(reg::INFO).await?;
+        DeviceInfo::new(word).ok_or(Error::WrongDevice(word))
+    }
+
     async fn wait_for_pll_lock(
         &mut self,
         delay: &mut impl DelayNs,
@@ -81,6 +83,28 @@ impl<SPI: SpiDevice> Max30003<SPI> {
     async fn read_status(&mut self) -> Result<DeviceStatus, Error<SPI::Error>> {
         let status_word = self.read_reg(reg::STATUS).await?;
         Ok(DeviceStatus::new(status_word))
+    }
+
+    #[doc(alias = "SYNCH")]
+    pub async fn restart_ecg(&mut self) -> Result<(), Error<SPI::Error>> {
+        self.send_cmd(reg::SYNCH).await
+    }
+
+    #[doc(alias = "EN_ECG")]
+    pub async fn stop(&mut self) -> Result<(), Error<SPI::Error>> {
+        let ecg_off_word = self.config.encode().cnfg_gen & !reg::cnfg_gen::EN_ECG.place(ENABLED);
+        self.write_reg(reg::CNFG_GEN, ecg_off_word).await?;
+        self.clear_fifo().await
+    }
+
+    #[doc(alias = "FIFO_RST")]
+    pub async fn clear_fifo(&mut self) -> Result<(), Error<SPI::Error>> {
+        self.send_cmd(reg::FIFO_RST).await
+    }
+
+    async fn send_cmd(&mut self, addr: u8) -> Result<(), Error<SPI::Error>> {
+        const EXEC_DATA: u32 = 0;
+        self.write_reg(addr, EXEC_DATA).await
     }
 
     async fn read_reg(&mut self, addr: u8) -> Result<u32, Error<SPI::Error>> {
@@ -102,43 +126,19 @@ impl<SPI: SpiDevice> Max30003<SPI> {
         Ok(())
     }
 
-    async fn send_cmd(&mut self, addr: u8) -> Result<(), Error<SPI::Error>> {
-        const EXEC_DATA: u32 = 0;
-        self.write_reg(addr, EXEC_DATA).await
-    }
-
-    #[doc(alias = "SYNCH")]
-    pub async fn restart_ecg(&mut self) -> Result<(), Error<SPI::Error>> {
-        self.send_cmd(reg::SYNCH).await
-    }
-
-    #[doc(alias = "EN_ECG")]
-    pub async fn stop(&mut self) -> Result<(), Error<SPI::Error>> {
-        let ecg_off_word = self.config.encode().cnfg_gen & !reg::cnfg_gen::EN_ECG.place(ENABLED);
-        self.write_reg(reg::CNFG_GEN, ecg_off_word).await?;
-        self.clear_fifo().await
-    }
-
-    #[doc(alias = "SW_RST")]
-    pub async fn reset_to_defaults(&mut self) -> Result<(), Error<SPI::Error>> {
-        self.send_cmd(reg::SW_RST).await?;
-        // INFO reads back invalid data if it is the first command after SW_RST.
-        self.send_cmd(reg::NO_OP).await
-    }
-
-    #[doc(alias = "FIFO_RST")]
-    pub async fn clear_fifo(&mut self) -> Result<(), Error<SPI::Error>> {
-        self.send_cmd(reg::FIFO_RST).await
-    }
-
-    pub async fn verify_device(&mut self) -> Result<DeviceInfo, Error<SPI::Error>> {
-        let word = self.read_reg(reg::INFO).await?;
-        DeviceInfo::new(word).ok_or(Error::WrongDevice(word))
-    }
-
     pub fn release(self) -> SPI {
         self.spi
     }
+}
+
+const fn read_cmd_word(addr: u8) -> u8 {
+    const READ: u8 = 1;
+    (addr << 1) | READ
+}
+
+const fn write_cmd_word(addr: u8) -> u8 {
+    const WRITE: u8 = 0;
+    (addr << 1) | WRITE
 }
 
 #[cfg(test)]
@@ -153,15 +153,6 @@ mod tests {
         Max30003::new(Mock::new(expectations), Config::default())
     }
 
-    fn expected_write(addr: u8, word: u32) -> Vec<Transaction<u8>> {
-        let [_, d0, d1, d2] = u32::to_be_bytes(word);
-        vec![
-            Transaction::transaction_start(),
-            Transaction::write_vec(vec![write_cmd_word(addr), d0, d1, d2]),
-            Transaction::transaction_end(),
-        ]
-    }
-
     fn expected_read(addr: u8, word: u32) -> Vec<Transaction<u8>> {
         let [_, d0, d1, d2] = u32::to_be_bytes(word);
         vec![
@@ -172,14 +163,79 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn read_cmd_word_shifts_addr_and_sets_rw_bit() {
-        assert_eq!(read_cmd_word(reg::INFO), 0x1F);
+    fn expected_write(addr: u8, word: u32) -> Vec<Transaction<u8>> {
+        let [_, d0, d1, d2] = u32::to_be_bytes(word);
+        vec![
+            Transaction::transaction_start(),
+            Transaction::write_vec(vec![write_cmd_word(addr), d0, d1, d2]),
+            Transaction::transaction_end(),
+        ]
     }
 
     #[test]
-    fn write_cmd_word_shifts_addr_and_clears_rw_bit() {
-        assert_eq!(write_cmd_word(reg::INFO), 0x1E);
+    fn init_configures_then_synchs_after_pll_lock_then_enables_interrupts() {
+        const EN_INT_WORD: u32 = 0xF0_01_03;
+        const EN_INT2_WORD: u32 = 0x00_04_03;
+        let words = Config::default().encode();
+        let expectations = [
+            expected_write(reg::SW_RST, 0),
+            expected_write(reg::NO_OP, 0),
+            expected_read(reg::INFO, 0x53_12_34),
+            expected_write(reg::CNFG_GEN, words.cnfg_gen),
+            expected_write(reg::CNFG_EMUX, words.cnfg_emux),
+            expected_write(reg::CNFG_ECG, words.cnfg_ecg),
+            expected_write(reg::MNGR_INT, words.mngr_int),
+            expected_write(reg::CNFG_RTOR1, words.cnfg_rtor1),
+            expected_write(reg::CNFG_RTOR2, words.cnfg_rtor2),
+            expected_read(reg::STATUS, PLL_UNLOCKED),
+            expected_read(reg::STATUS, 0),
+            expected_write(reg::SYNCH, 0),
+            expected_write(reg::EN_INT, EN_INT_WORD),
+            expected_write(reg::EN_INT2, EN_INT2_WORD),
+        ]
+        .concat();
+        let mut dev = new_device(&expectations);
+        let info = embassy_futures::block_on(dev.init(&mut NoopDelay::new())).unwrap();
+
+        assert_eq!(info.revision_id(), 0x3);
+        dev.release().done();
+    }
+
+    #[test]
+    fn verify_device_reads_info_and_returns_revision_id() {
+        let mut dev = new_device(&expected_read(reg::INFO, 0x53_12_34));
+        let info = embassy_futures::block_on(dev.verify_device()).unwrap();
+
+        assert_eq!(info.revision_id(), 0x3);
+        dev.release().done();
+    }
+
+    #[test]
+    fn verify_device_rejects_other_pattern_with_info_word() {
+        const OTHER_INFO_WORD: u32 = 0x12_34_56;
+        let mut dev = new_device(&expected_read(reg::INFO, OTHER_INFO_WORD));
+        let result = embassy_futures::block_on(dev.verify_device());
+
+        assert!(
+            matches!(result, Err(Error::WrongDevice(OTHER_INFO_WORD))),
+            "{result:?}"
+        );
+        dev.release().done();
+    }
+
+    #[test]
+    fn wait_for_pll_lock_times_out_while_pllint_stays_set() {
+        let status_reads =
+            vec![expected_read(reg::STATUS, PLL_UNLOCKED); MAX_PLL_POLLS as usize].concat();
+        let waits =
+            vec![delay::Transaction::delay_ms(PLL_POLL_INTERVAL_MS); MAX_PLL_POLLS as usize];
+        let mut dev = new_device(&status_reads);
+        let mut delay = CheckedDelay::new(&waits);
+        let result = embassy_futures::block_on(dev.wait_for_pll_lock(&mut delay));
+
+        assert!(matches!(result, Err(Error::PllTimeout)), "{result:?}");
+        dev.release().done();
+        delay.done();
     }
 
     #[test]
@@ -219,68 +275,12 @@ mod tests {
     }
 
     #[test]
-    fn verify_device_reads_info_and_returns_revision_id() {
-        let mut dev = new_device(&expected_read(reg::INFO, 0x53_12_34));
-        let info = embassy_futures::block_on(dev.verify_device()).unwrap();
-
-        assert_eq!(info.revision_id(), 0x3);
-        dev.release().done();
+    fn read_cmd_word_shifts_addr_and_sets_rw_bit() {
+        assert_eq!(read_cmd_word(reg::INFO), 0x1F);
     }
 
     #[test]
-    fn verify_device_rejects_other_pattern_with_info_word() {
-        const OTHER_INFO_WORD: u32 = 0x12_34_56;
-        let mut dev = new_device(&expected_read(reg::INFO, OTHER_INFO_WORD));
-        let result = embassy_futures::block_on(dev.verify_device());
-
-        assert!(
-            matches!(result, Err(Error::WrongDevice(OTHER_INFO_WORD))),
-            "{result:?}"
-        );
-        dev.release().done();
-    }
-
-    #[test]
-    fn init_configures_then_synchs_after_pll_lock_then_enables_interrupts() {
-        const EN_INT_WORD: u32 = 0xF0_01_03;
-        const EN_INT2_WORD: u32 = 0x00_04_03;
-        let words = Config::default().encode();
-        let expectations = [
-            expected_write(reg::SW_RST, 0),
-            expected_write(reg::NO_OP, 0),
-            expected_read(reg::INFO, 0x53_12_34),
-            expected_write(reg::CNFG_GEN, words.cnfg_gen),
-            expected_write(reg::CNFG_EMUX, words.cnfg_emux),
-            expected_write(reg::CNFG_ECG, words.cnfg_ecg),
-            expected_write(reg::MNGR_INT, words.mngr_int),
-            expected_write(reg::CNFG_RTOR1, words.cnfg_rtor1),
-            expected_write(reg::CNFG_RTOR2, words.cnfg_rtor2),
-            expected_read(reg::STATUS, PLL_UNLOCKED),
-            expected_read(reg::STATUS, 0),
-            expected_write(reg::SYNCH, 0),
-            expected_write(reg::EN_INT, EN_INT_WORD),
-            expected_write(reg::EN_INT2, EN_INT2_WORD),
-        ]
-        .concat();
-        let mut dev = new_device(&expectations);
-        let info = embassy_futures::block_on(dev.init(&mut NoopDelay::new())).unwrap();
-
-        assert_eq!(info.revision_id(), 0x3);
-        dev.release().done();
-    }
-
-    #[test]
-    fn wait_for_pll_lock_times_out_while_pllint_stays_set() {
-        let status_reads =
-            vec![expected_read(reg::STATUS, PLL_UNLOCKED); MAX_PLL_POLLS as usize].concat();
-        let waits =
-            vec![delay::Transaction::delay_ms(PLL_POLL_INTERVAL_MS); MAX_PLL_POLLS as usize];
-        let mut dev = new_device(&status_reads);
-        let mut delay = CheckedDelay::new(&waits);
-        let result = embassy_futures::block_on(dev.wait_for_pll_lock(&mut delay));
-
-        assert!(matches!(result, Err(Error::PllTimeout)), "{result:?}");
-        dev.release().done();
-        delay.done();
+    fn write_cmd_word_shifts_addr_and_clears_rw_bit() {
+        assert_eq!(write_cmd_word(reg::INFO), 0x1E);
     }
 }
