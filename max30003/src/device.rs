@@ -184,12 +184,7 @@ mod tests {
 
     #[test]
     fn restart_ecg_writes_zero_data_word_to_synch() {
-        let expectations = [
-            Transaction::transaction_start(),
-            Transaction::write_vec(vec![write_cmd_word(0x09), 0x00, 0x00, 0x00]),
-            Transaction::transaction_end(),
-        ];
-        let mut dev = new_device(&expectations);
+        let mut dev = new_device(&expected_write(reg::SYNCH, 0));
 
         embassy_futures::block_on(dev.restart_ecg()).unwrap();
         dev.release().done();
@@ -225,13 +220,7 @@ mod tests {
 
     #[test]
     fn verify_device_reads_info_and_returns_revision_id() {
-        let expectations = [
-            Transaction::transaction_start(),
-            Transaction::write(0x1F),
-            Transaction::read_vec(vec![0x53, 0x12, 0x34]),
-            Transaction::transaction_end(),
-        ];
-        let mut dev = new_device(&expectations);
+        let mut dev = new_device(&expected_read(reg::INFO, 0x53_12_34));
         let info = embassy_futures::block_on(dev.verify_device()).unwrap();
 
         assert_eq!(info.revision_id(), 0x3);
@@ -240,17 +229,12 @@ mod tests {
 
     #[test]
     fn verify_device_rejects_other_pattern_with_info_word() {
-        let expectations = [
-            Transaction::transaction_start(),
-            Transaction::write(0x1F),
-            Transaction::read_vec(vec![0x12, 0x34, 0x56]),
-            Transaction::transaction_end(),
-        ];
-        let mut dev = new_device(&expectations);
+        const OTHER_INFO_WORD: u32 = 0x12_34_56;
+        let mut dev = new_device(&expected_read(reg::INFO, OTHER_INFO_WORD));
         let result = embassy_futures::block_on(dev.verify_device());
 
         assert!(
-            matches!(result, Err(Error::WrongDevice(0x12_34_56))),
+            matches!(result, Err(Error::WrongDevice(OTHER_INFO_WORD))),
             "{result:?}"
         );
         dev.release().done();
